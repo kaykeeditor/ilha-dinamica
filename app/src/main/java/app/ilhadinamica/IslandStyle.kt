@@ -8,6 +8,8 @@ enum class IslandLook(val label: String) {
     CLASSIC("Clássico"),
     GLASS("Transparente"),
     ONE_UI("One UI"),
+    /** Glass with the cover of what's playing as the music pill's background. */
+    GLASS_PIC("Glass Pic"),
 }
 
 /** How the island looks and moves. Saved on the phone and applied live to the island and the preview. */
@@ -36,7 +38,7 @@ data class IslandStyle(
     val base: Color
         get() = when (look) {
             IslandLook.CLASSIC -> Color.Black
-            IslandLook.GLASS -> Color(0xFF101014)
+            IslandLook.GLASS, IslandLook.GLASS_PIC -> Color(0xFF101014)
             IslandLook.ONE_UI -> Color(0xFF2A2A2D)
         }
 
@@ -45,11 +47,15 @@ data class IslandStyle(
     /** Text needs a shadow to stay readable once the wallpaper shows through. */
     val seeThrough: Boolean get() = opacity < 0.6f
 
-    /** Picks a look and its matching background, outline and corners, keeping the other choices. */
+    /**
+     * Picks a look and its matching background, outline, corners and cover setting, keeping the other
+     * choices. The cover switch can still be changed afterwards, for example to add the cover to One UI.
+     */
     fun withLook(next: IslandLook): IslandStyle = when (next) {
-        IslandLook.CLASSIC -> copy(look = next, opacity = 1f, outline = false, corner = 28f)
-        IslandLook.GLASS -> copy(look = next, opacity = 0.45f, outline = true, corner = 28f)
-        IslandLook.ONE_UI -> copy(look = next, opacity = 0.92f, outline = true, corner = 32f)
+        IslandLook.CLASSIC -> copy(look = next, opacity = 1f, outline = false, corner = 28f, coverBackground = false)
+        IslandLook.GLASS -> copy(look = next, opacity = 0.45f, outline = true, corner = 28f, coverBackground = false)
+        IslandLook.ONE_UI -> copy(look = next, opacity = 0.92f, outline = true, corner = 32f, coverBackground = false)
+        IslandLook.GLASS_PIC -> copy(look = next, opacity = 0.55f, outline = true, corner = 28f, coverBackground = true)
     }
 
     fun save(context: Context) {

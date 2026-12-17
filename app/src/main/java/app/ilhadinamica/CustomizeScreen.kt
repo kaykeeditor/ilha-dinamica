@@ -178,9 +178,13 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
             item { Label("Estilo") }
             item {
                 Group(card) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IslandLook.entries.forEach { look ->
-                            Chip(look.label, style.look == look, Modifier.weight(1f)) { change(style.withLook(look)) }
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IslandLook.entries.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { look ->
+                                    Chip(look.label, style.look == look, Modifier.weight(1f)) { change(style.withLook(look)) }
+                                }
+                            }
                         }
                     }
                     Divider()

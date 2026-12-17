@@ -18,7 +18,7 @@ Tudo abre do mesmo jeito: um ponto na câmera que estica para os lados e desce c
 
 Cada item pode ser desligado no app, em **Mostrar na ilha**. As cores seguem o papel de parede (Material You), e o texto usa a fonte do sistema, que no Galaxy é a da Samsung.
 
-O app tem uma tela **Como usar** com tudo o que está abaixo.
+O app tem uma tela **Como usar** com tudo o que está abaixo. Para ver como o projeto foi feito, com prints, leia o [devlog](docs/devlog/README.md).
 
 ### Gestos
 

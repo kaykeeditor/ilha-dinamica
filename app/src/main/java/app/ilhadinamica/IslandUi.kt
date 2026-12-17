@@ -14,8 +14,14 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -85,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.min
@@ -372,15 +379,35 @@ private fun Pill(
             }
             Box(Modifier.graphicsLayer { alpha = contentAlpha.value }) {
               ProvideTextStyle(textStyle) {
-                when (c) {
-                    is IslandContent.Media -> when {
-                        expanded.value -> MediaExpanded(c, g, width, expanded, powerSave)
-                        intro -> MediaIntro(c, g, powerSave)
-                        else -> MediaCompact(c, g, powerSave)
+                // A new notification replaces the one on screen: the old one shrinks and fades while the new
+                // one comes in over it. The player keeps one key, so its own updates don't trigger this.
+                AnimatedContent(
+                    targetState = c,
+                    contentKey = { if (it is IslandContent.Media) "media" else it },
+                    transitionSpec = {
+                        val swap = if (powerSave) {
+                            fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+                        } else {
+                            (fadeIn(tween(180, delayMillis = 60)) + slideInVertically(tween(260)) { -it / 5 }) togetherWith
+                                (fadeOut(tween(120)) + scaleOut(tween(200), targetScale = 0.92f))
+                        }
+                        swap.using(null) // the drawer animates the island's size, not this
+                    },
+                    contentAlignment = Alignment.TopCenter,
+                    label = "notification",
+                ) { shownContent ->
+                    // A Claude card on its way out stays open instead of folding back to the mascot.
+                    val leavingOpen = remember { mutableStateOf(true) }
+                    val open = if (shownContent == c) claudeOpen else leavingOpen
+                    when (shownContent) {
+                        is IslandContent.Media -> when {
+                            expanded.value -> MediaExpanded(shownContent, g, width, expanded, powerSave)
+                            else -> MediaIntro(shownContent, g, powerSave, showName = intro)
+                        }
+                        is IslandContent.Alert -> AlertCard(shownContent, g, width)
+                        is IslandContent.Charging -> ChargingCompact(shownContent, g)
+                        is IslandContent.Claude -> ClaudeCall(shownContent, g, width, open, powerSave)
                     }
-                    is IslandContent.Alert -> AlertCard(c, g, width)
-                    is IslandContent.Charging -> ChargingCompact(c, g)
-                    is IslandContent.Claude -> ClaudeCall(c, g, width, claudeOpen, powerSave)
                 }
               }
             }
@@ -404,7 +431,17 @@ private fun Modifier.drawerSize(style: IslandStyle, powerSave: Boolean): Modifie
         val content = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
         val next = IntSize(content.width, content.height)
         val previous = run.target
-        if (next != previous) {
+        // Content that animates its own size (the song name folding away) changes a few pixels per frame:
+        // follow it directly instead of starting a new spring every frame.
+        val follow = previous != null && run.job?.isActive != true &&
+            abs(next.width - width.value) <= 8f && abs(next.height - height.value) <= 8f
+        if (next != previous && follow) {
+            run.target = next
+            run.job = scope.launch {
+                width.snapTo(next.width.toFloat())
+                height.snapTo(next.height.toFloat())
+            }
+        } else if (next != previous) {
             run.target = next
             run.job?.cancel()
             run.job = scope.launch {
@@ -479,17 +516,23 @@ private fun BoxScope.CoverBackdrop(art: Bitmap?, powerSave: Boolean) {
 }
 
 /**
- * The first seconds of a song: the same pill as [MediaCompact], same width and spacing, grown downward
- * with the song's name scrolling between the cover and the equaliser.
+ * The music pill: cover and equaliser by the camera. For the first seconds of a song ([showName]) it grows
+ * downward, same width and spacing, with the name scrolling below. When the name goes, it fades while the
+ * island rises over it, instead of vanishing first and leaving the island to rise empty.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean) {
+private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean, showName: Boolean) {
   Box {
     if (LocalIslandStyle.current.coverBackground) CoverBackdrop(c.art, powerSave)
     Column {
         MediaCompact(c, g, powerSave, backdrop = false)
         val name = if (c.artist.isEmpty()) c.title else c.title + "  ·  " + c.artist
+        AnimatedVisibility(
+            visible = showName,
+            enter = EnterTransition.None,
+            exit = shrinkVertically(tween(if (powerSave) 160 else 300), shrinkTowards = Alignment.Top) + fadeOut(tween(160)),
+        ) {
         Text(
             name,
             Modifier
@@ -503,6 +546,7 @@ private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean) 
             overflow = if (powerSave) TextOverflow.Ellipsis else TextOverflow.Clip,
             textAlign = TextAlign.Center,
         )
+        }
     }
   }
 }

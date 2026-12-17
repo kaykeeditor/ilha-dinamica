@@ -13,6 +13,12 @@ Uma ilha dinâmica para o Galaxy S23 Ultra, no estilo One UI: uma pílula preta 
 - **Carregamento**: o nível da bateria ao conectar o carregador.
 - **Claude**: quando o app do Claude avisa que uma sessão terminou ou pede aprovação, o mascote sai de dentro da borda da ilha, dá dois toquinhos nela e a mensagem se abre. Pedidos de aprovação trazem os botões (por exemplo Aprovar e Negar) na própria ilha, exceto com o celular bloqueado. Funciona com as notificações do app do Claude ligadas.
 
+### Personalizar
+
+Em **Aparência › Personalizar a ilha** há uma prévia ao vivo e botões de teste (Claude, Aviso, Música, Abrir player, Carregando). Dá para escolher o estilo (Clássico, Transparente ou One UI), a opacidade do fundo até ficar totalmente transparente, o contorno fino, a luz na borda, o arredondamento, a largura da pílula, o bounce, a velocidade e a cor de destaque. Cada mudança vale na hora para a ilha de verdade e fica salva no celular.
+
+Com a música aberta, a capa do álbum vira o fundo do cartão, desfocada, com uma vinheta leve e uma borda de vidro, como o player do S23 Ultra.
+
 Para a ilha substituir o pop-up da Samsung, desligue os pop-ups do sistema: Configurações › Notificações › Estilo de pop-up de notificação (ou, por app, em Configurações › Notificações › Notificações de apps › o app › desligue "Pop-up"). As notificações continuam na barra e na ilha.
 
 Cada um pode ser desligado no app. As cores seguem o papel de parede (Material You) e o texto usa a fonte do sistema, que no Galaxy é a da Samsung.

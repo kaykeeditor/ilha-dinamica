@@ -111,6 +111,7 @@ class IslandService : AccessibilityService() {
         // A lifecycle cannot restart once destroyed, so each connection gets a fresh one.
         tearDown()
         owner = OverlayOwner()
+        IslandState.loadStyle(this)
         val wm = getSystemService(WindowManager::class.java)
         windowManager = wm
         owner.start()

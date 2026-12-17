@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,8 +65,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
+            var customizing by rememberSaveable { mutableStateOf(false) }
             MaterialTheme(colorScheme = if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)) {
-                SetupScreen(dark)
+                if (customizing) {
+                    CustomizeScreen(dark) { customizing = false }
+                } else {
+                    SetupScreen(dark) { customizing = true }
+                }
             }
         }
     }
@@ -98,7 +104,7 @@ private object Access {
 }
 
 @Composable
-private fun SetupScreen(dark: Boolean) {
+private fun SetupScreen(dark: Boolean, onCustomize: () -> Unit) {
     val context = LocalContext.current
     var islandOn by remember { mutableStateOf(false) }
     var listenerOn by remember { mutableStateOf(false) }
@@ -163,6 +169,13 @@ private fun SetupScreen(dark: Boolean) {
             }
         }
 
+        item { Label("Aparência") }
+        item {
+            Group(card) {
+                LinkRow("Personalizar a ilha", "Estilo, transparência, contorno e animações, com prévia ao vivo", false, onClick = onCustomize)
+            }
+        }
+
         item { Label("Mostrar na ilha") }
         item {
             Group(card) {
@@ -213,7 +226,7 @@ private fun SetupScreen(dark: Boolean) {
 }
 
 @Composable
-private fun Label(text: String) {
+internal fun Label(text: String) {
     Text(
         text,
         Modifier.padding(start = 24.dp, top = 24.dp, bottom = 8.dp),
@@ -224,17 +237,17 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun Group(color: Color, content: @Composable ColumnScope.() -> Unit) {
+internal fun Group(color: Color, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(color), content = content)
 }
 
 @Composable
-private fun Divider() {
+internal fun Divider() {
     HorizontalDivider(Modifier.padding(horizontal = 24.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
-private fun LinkRow(title: String, summary: String, accent: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun LinkRow(title: String, summary: String, accent: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val alpha = if (enabled) 1f else 0.4f
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 24.dp, vertical = 16.dp),

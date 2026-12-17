@@ -36,6 +36,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -53,6 +57,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -99,7 +105,8 @@ private val ClaudeLight = Color(0xFFF6C9AE)
 private val Soft = Color.White.copy(alpha = 0.62f)
 
 /** Each side of the camera in the small pill: just the cover art or an icon, so the status bar stays visible. */
-private val Side = 40.dp
+private val Side: Dp
+    @Composable get() = LocalIslandStyle.current.side.dp
 
 /** How long a new song's name shows before the island shrinks back to cover and equaliser. */
 private const val INTRO_MS = 3500L
@@ -107,9 +114,21 @@ private const val INTRO_MS = 3500L
 /** A song's name drops down only after the island has stretched out to the sides. */
 private const val INTRO_DELAY_MS = 450L
 
-/** A bounce where there's battery to spare, a short plain move in Battery Saver. */
-private fun <T> bouncy(powerSave: Boolean, threshold: T): FiniteAnimationSpec<T> =
-    if (powerSave) tween(180) else spring(dampingRatio = 0.6f, stiffness = 420f, visibilityThreshold = threshold)
+/** The stretch: a bounce where there's battery to spare, a short plain move in Battery Saver. */
+private fun stretchSpec(style: IslandStyle, powerSave: Boolean): FiniteAnimationSpec<Float> =
+    if (powerSave) {
+        tween((180 / style.speed).roundToInt())
+    } else {
+        spring(dampingRatio = if (style.bounce) 0.62f else 1f, stiffness = 420f * style.speed * style.speed)
+    }
+
+/** The drawer dropping or rising. */
+private fun dropSpec(style: IslandStyle, powerSave: Boolean): FiniteAnimationSpec<Float> =
+    if (powerSave) {
+        tween((180 / style.speed).roundToInt())
+    } else {
+        spring(dampingRatio = if (style.bounce) 0.78f else 1f, stiffness = 380f * style.speed * style.speed)
+    }
 
 /**
  * The island, drawn in a window of fixed size. [onBounds] reports where the island is, in the window's
@@ -122,10 +141,32 @@ fun IslandRoot(
     onPullDown: () -> Unit,
     onBounds: (android.graphics.Rect?) -> Unit,
 ) {
-    MaterialTheme(colorScheme = dynamicDarkColorScheme(LocalContext.current)) {
-        val media by IslandState.media.collectAsState()
-        val flash by IslandState.flash.collectAsState()
-        val powerSave by IslandState.powerSave.collectAsState()
+    val media by IslandState.media.collectAsState()
+    val flash by IslandState.flash.collectAsState()
+    val powerSave by IslandState.powerSave.collectAsState()
+    val style by IslandState.style.collectAsState()
+    IslandStage(g, media, flash, powerSave, style, expanded, onPullDown, onBounds)
+}
+
+/**
+ * Everything the island shows, given what is playing and what just arrived. The service feeds it the real
+ * state; the Personalizar screen feeds it demo content for its preview.
+ */
+@Composable
+fun IslandStage(
+    g: Geometry,
+    media: IslandContent.Media?,
+    flash: IslandContent?,
+    powerSave: Boolean,
+    style: IslandStyle,
+    expanded: MutableState<Boolean>,
+    onPullDown: () -> Unit,
+    onBounds: (android.graphics.Rect?) -> Unit,
+) {
+    val wallpaper = dynamicDarkColorScheme(LocalContext.current)
+    val scheme = style.accent?.let { wallpaper.copy(primary = Color(it), tertiary = Color(it)) } ?: wallpaper
+    MaterialTheme(colorScheme = scheme) {
+      CompositionLocalProvider(LocalIslandStyle provides style) {
         val playing = media
         val current: IslandContent? = when {
             !g.visible -> null
@@ -188,6 +229,7 @@ fun IslandRoot(
                 }
             }
         }
+      }
     }
 }
 
@@ -239,10 +281,13 @@ private fun Pill(
     LaunchedEffect(closing) { if (closing) onBounds(null) }
     DisposableEffect(Unit) { onDispose { onBounds(null) } }
 
-    val corner by animateDpAsState(if (big && !dot) 28.dp else g.compactHeight / 2, label = "corner")
+    val style = LocalIslandStyle.current
+    val corner by animateDpAsState(if (big && !dot) style.corner.dp else g.compactHeight / 2, label = "corner")
 
     // Edge lighting: a light runs round the island's border when a notification arrives.
-    val glow = remember(c) { Animatable(if (!powerSave && (c is IslandContent.Alert || c is IslandContent.Claude)) 1f else 0f) }
+    val glow = remember(c) {
+        Animatable(if (style.glow && !powerSave && (c is IslandContent.Alert || c is IslandContent.Claude)) 1f else 0f)
+    }
     val turn = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
         if (glow.value > 0f) {
@@ -260,11 +305,21 @@ private fun Pill(
     Box(
         Modifier
             .onGloballyPositioned { if (!closing) onBounds(it.boundsInRoot().toAndroidRect()) }
-            .drawerSize(powerSave)
+            .drawerSize(style, powerSave)
             .clip(RoundedCornerShape(corner))
-            .background(Color.Black)
+            .background(style.background)
             .drawWithContent {
                 drawContent()
+                if (style.outline) {
+                    val line = 1.dp.toPx()
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.16f),
+                        topLeft = Offset(line / 2, line / 2),
+                        size = Size(size.width - line, size.height - line),
+                        cornerRadius = CornerRadius(min(corner.toPx(), size.height / 2) - line / 2),
+                        style = Stroke(line),
+                    )
+                }
                 val alpha = glow.value
                 if (alpha > 0f) {
                     val stroke = 2.5.dp.toPx()
@@ -310,10 +365,15 @@ private fun Pill(
         if (dot) {
             Spacer(Modifier.size(g.compactHeight))
         } else {
+            // On a see-through island the wallpaper shows behind the text, so it gets a soft shadow.
+            val textStyle = LocalTextStyle.current.let {
+                if (style.seeThrough) it.copy(shadow = Shadow(Color.Black.copy(alpha = 0.75f), blurRadius = 8f)) else it
+            }
             Box(Modifier.graphicsLayer { alpha = contentAlpha.value }) {
+              ProvideTextStyle(textStyle) {
                 when (c) {
                     is IslandContent.Media -> when {
-                        expanded.value -> MediaExpanded(c, g, width, expanded)
+                        expanded.value -> MediaExpanded(c, g, width, expanded, powerSave)
                         intro -> MediaIntro(c, g, powerSave)
                         else -> MediaCompact(c, g, powerSave)
                     }
@@ -321,6 +381,7 @@ private fun Pill(
                     is IslandContent.Charging -> ChargingCompact(c, g)
                     is IslandContent.Claude -> ClaudeCall(c, g, width, claudeOpen, powerSave)
                 }
+              }
             }
         }
     }
@@ -331,7 +392,7 @@ private fun Pill(
  * shrinking, it rises first and then pulls in from both sides. The content stays centred, so the island
  * always opens evenly to both sides of the camera.
  */
-private fun Modifier.drawerSize(powerSave: Boolean): Modifier = composed {
+private fun Modifier.drawerSize(style: IslandStyle, powerSave: Boolean): Modifier = composed {
     val scope = rememberCoroutineScope()
     val width = remember { Animatable(0f) }
     val height = remember { Animatable(0f) }
@@ -351,10 +412,8 @@ private fun Modifier.drawerSize(powerSave: Boolean): Modifier = composed {
                     height.snapTo(next.height.toFloat())
                     return@launch
                 }
-                val stretch: FiniteAnimationSpec<Float> =
-                    if (powerSave) tween(160) else spring(dampingRatio = 0.62f, stiffness = 420f)
-                val drop: FiniteAnimationSpec<Float> =
-                    if (powerSave) tween(160) else spring(dampingRatio = 0.78f, stiffness = 380f)
+                val stretch = stretchSpec(style, powerSave)
+                val drop = dropSpec(style, powerSave)
                 if (next.height < height.value) {
                     height.animateTo(next.height.toFloat(), drop)
                     width.animateTo(next.width.toFloat(), stretch)
@@ -424,7 +483,45 @@ private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean) 
 }
 
 @Composable
-private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expanded: MutableState<Boolean>) {
+private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expanded: MutableState<Boolean>, powerSave: Boolean) {
+  Box(Modifier.width(width)) {
+    // Like the S23 Ultra's player: the cover fills the card, blurred, under a light vignette and a glass rim.
+    val cover = remember(c.art) { c.art?.asImageBitmap() }
+    if (cover != null) {
+        Image(
+            cover,
+            null,
+            Modifier
+                .matchParentSize()
+                .then(if (powerSave) Modifier else Modifier.blur(22.dp, BlurredEdgeTreatment.Rectangle)),
+            contentScale = ContentScale.Crop,
+            alpha = if (powerSave) 0.55f else 0.9f,
+        )
+    }
+    Box(
+        Modifier
+            .matchParentSize()
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.55f))))
+            .background(
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.45f),
+                    0.2f to Color.Transparent,
+                    0.8f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.45f),
+                ),
+            )
+            .drawWithContent {
+                drawContent()
+                val line = 1.dp.toPx()
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.05f))),
+                    topLeft = Offset(line / 2, line / 2),
+                    size = Size(size.width - line, size.height - line),
+                    cornerRadius = CornerRadius(28.dp.toPx()),
+                    style = Stroke(line),
+                )
+            },
+    )
     Column(Modifier.width(width).padding(start = 20.dp, end = 20.dp, top = g.compactHeight + 6.dp, bottom = 12.dp)) {
         Row(
             Modifier
@@ -453,6 +550,7 @@ private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expand
             Control(R.drawable.ic_next, "Próxima", 28.dp) { IslandState.controls?.skipToNext() }
         }
     }
+  }
 }
 
 @Composable

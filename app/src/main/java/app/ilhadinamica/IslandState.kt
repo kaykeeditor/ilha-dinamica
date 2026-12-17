@@ -49,6 +49,22 @@ object IslandState {
     /** With Battery Saver on, the island drops its looping and decorative animations. */
     val powerSave = MutableStateFlow(false)
 
+    /** The look chosen in Personalizar; the island and the preview both follow it live. */
+    val style = MutableStateFlow(IslandStyle())
+    private var styleLoaded = false
+
+    fun loadStyle(context: Context) {
+        if (styleLoaded) return
+        styleLoaded = true
+        style.value = IslandStyle.load(context)
+    }
+
+    /** Applies a style at once; [persist] also saves it (skip while a slider is still moving). */
+    fun setStyle(context: Context, next: IslandStyle, persist: Boolean = true) {
+        style.value = next
+        if (persist) next.save(context)
+    }
+
     @Volatile
     var controls: MediaController.TransportControls? = null
         private set

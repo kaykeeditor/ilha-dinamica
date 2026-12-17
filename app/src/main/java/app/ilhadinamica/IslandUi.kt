@@ -231,7 +231,7 @@ fun IslandStage(
                 visibleState = visibility,
                 enter = fadeIn(tween(60)),
                 // Waits for the drawer to fold back into the dot before the dot fades into the camera.
-                exit = fadeOut(tween(120, delayMillis = if (powerSave) 380 else 460)),
+                exit = fadeOut(tween(120, delayMillis = if (powerSave) 480 else 560)),
             ) {
                 shown?.let {
                     Pill(
@@ -341,7 +341,8 @@ private fun Pill(
         if (dot) {
             contentAlpha.animateTo(0f, tween(90))
         } else {
-            if (!powerSave) delay(120)
+            // Text waits until the pill has stretched out and is dropping, so it never shows in the thin bar.
+            delay(if (powerSave) 260 else 320)
             contentAlpha.animateTo(1f, tween(160))
         }
     }

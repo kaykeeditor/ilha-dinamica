@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ilha dinâmica</string>
+    <string name="service_label">Ilha dinâmica</string>
+    <string name="service_description">Desenha a ilha dinâmica ao redor da câmera frontal. Não lê o conteúdo da tela nem o que você digita.</string>
+</resources>

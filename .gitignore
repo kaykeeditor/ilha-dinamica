@@ -1,0 +1,15 @@
+.gradle/
+build/
+.idea/
+.vscode/
+*.iml
+local.properties
+.DS_Store
+*.apk
+*.aab
+*.log
+
+# Signing keys never go into the repository.
+*.jks
+*.p12
+*.keystore

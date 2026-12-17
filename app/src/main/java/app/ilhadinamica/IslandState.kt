@@ -1,0 +1,87 @@
+package app.ilhadinamica
+
+import android.app.ActivityOptions
+import android.app.PendingIntent
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.session.MediaController
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+
+sealed interface IslandContent {
+    data class Media(
+        val title: String,
+        val artist: String,
+        val art: Bitmap?,
+        val playing: Boolean,
+        val open: PendingIntent?,
+    ) : IslandContent
+
+    data class Alert(
+        val app: String,
+        val title: String,
+        val text: String,
+        val icon: Bitmap?,
+        val open: PendingIntent?,
+    ) : IslandContent
+
+    data class Charging(val level: Int) : IslandContent
+}
+
+/** Shared between the two services and the settings screen; all of them run in one process. */
+object IslandState {
+    val media = MutableStateFlow<IslandContent.Media?>(null)
+    val flash = MutableStateFlow<IslandContent?>(null)
+
+    @Volatile
+    var controls: MediaController.TransportControls? = null
+        private set
+
+    private val main = Handler(Looper.getMainLooper())
+    private val clear = Runnable { flash.value = null }
+
+    fun show(content: IslandContent, millis: Long) {
+        flash.value = content
+        main.removeCallbacks(clear)
+        main.postDelayed(clear, millis)
+    }
+
+    fun dismiss() {
+        main.removeCallbacks(clear)
+        flash.value = null
+    }
+
+    fun setMedia(content: IslandContent.Media?, transport: MediaController.TransportControls?) {
+        media.value = content
+        controls = transport
+    }
+}
+
+object Prefs {
+    const val MEDIA = "media"
+    const val ALERTS = "alerts"
+    const val CHARGING = "charging"
+
+    private fun prefs(context: Context) = context.getSharedPreferences("ilha", Context.MODE_PRIVATE)
+
+    fun on(context: Context, key: String) = prefs(context).getBoolean(key, true)
+
+    fun set(context: Context, key: String, value: Boolean) {
+        prefs(context).edit().putBoolean(key, value).apply()
+        if (key == MEDIA && !value) IslandState.setMedia(null, null)
+    }
+}
+
+/** Opens what a notification or player points to. Bound system services may start activities from the background. */
+fun PendingIntent.launch() {
+    val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        ActivityOptions.makeBasic()
+            .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            .toBundle()
+    } else {
+        null
+    }
+    runCatching { send(null, 0, null, null, null, null, options) }
+}

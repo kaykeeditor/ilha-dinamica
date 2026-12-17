@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The island: a black pill with the camera on its right half. -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M36,44h36a10,10 0,0 1,0 20h-36a10,10 0,0 1,0 -20z" />
+    <path
+        android:fillColor="#2B2B2B"
+        android:pathData="M66,54m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,50h14a2,2 0,0 1,0 4h-14a2,2 0,0 1,0 -4zM36,56h9a2,2 0,0 1,0 4h-9a2,2 0,0 1,0 -4z" />
+</vector>

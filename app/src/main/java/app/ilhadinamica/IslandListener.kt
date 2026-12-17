@@ -1,0 +1,137 @@
+package app.ilhadinamica
+
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import androidx.core.graphics.drawable.toBitmap
+
+/** Reads the active player and new notifications. The system keeps it bound, so no foreground service is needed. */
+class IslandListener : NotificationListenerService() {
+
+    private var sessions: MediaSessionManager? = null
+    private var controller: MediaController? = null
+    private val component by lazy { ComponentName(this, IslandListener::class.java) }
+    private val appCache = HashMap<String, Pair<String, Bitmap?>>()
+    private val alerted = HashSet<String>()
+
+    private val callback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
+        override fun onSessionDestroyed() = pick(sessions?.getActiveSessions(component))
+    }
+
+    private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { pick(it) }
+
+    override fun onListenerConnected() {
+        val manager = getSystemService(MediaSessionManager::class.java)
+        sessions = manager
+        manager.addOnActiveSessionsChangedListener(sessionsChanged, component)
+        pick(manager.getActiveSessions(component))
+    }
+
+    override fun onListenerDisconnected() {
+        sessions?.removeOnActiveSessionsChangedListener(sessionsChanged)
+        controller?.unregisterCallback(callback)
+        controller = null
+        IslandState.setMedia(null, null)
+    }
+
+    private fun pick(list: List<MediaController>?) {
+        val next = list?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list?.firstOrNull()
+        if (next?.sessionToken != controller?.sessionToken) {
+            controller?.unregisterCallback(callback)
+            controller = next
+            next?.registerCallback(callback)
+        }
+        publish()
+    }
+
+    private fun publish() {
+        val c = controller
+        val meta = c?.metadata
+        val state = c?.playbackState?.state
+        val alive = state == PlaybackState.STATE_PLAYING ||
+            state == PlaybackState.STATE_BUFFERING ||
+            state == PlaybackState.STATE_PAUSED
+        if (c == null || meta == null || !alive || !Prefs.on(this, Prefs.MEDIA)) {
+            IslandState.setMedia(null, null)
+            return
+        }
+        val art = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        IslandState.setMedia(
+            IslandContent.Media(
+                title = meta.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),
+                artist = (meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                    ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)).orEmpty(),
+                art = art?.let(::small),
+                playing = state != PlaybackState.STATE_PAUSED,
+                open = c.sessionActivity,
+            ),
+            c.transportControls,
+        )
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (!Prefs.on(this, Prefs.ALERTS)) return
+        val n = sbn.notification
+        if (sbn.packageName == packageName || sbn.isOngoing) return
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (n.category in quietCategories) return
+        if (n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0 && sbn.key in alerted) return
+
+        val ranking = Ranking()
+        if (currentRanking.getRanking(sbn.key, ranking) && ranking.importance < NotificationManager.IMPORTANCE_DEFAULT) return
+
+        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
+        val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val (app, icon) = appInfo(sbn.packageName)
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        alerted += sbn.key
+
+        IslandState.show(
+            IslandContent.Alert(
+                app = app,
+                // On the lock screen, keep what the message says private.
+                title = if (locked) app else title,
+                text = if (locked) "Nova notificação" else text,
+                icon = icon,
+                open = n.contentIntent,
+            ),
+            millis = 4500,
+        )
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        alerted -= sbn.key
+    }
+
+    private fun appInfo(pkg: String): Pair<String, Bitmap?> = appCache.getOrPut(pkg) {
+        runCatching {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(info).toString() to
+                packageManager.getApplicationIcon(info).toBitmap(96, 96)
+        }.getOrDefault(pkg to null)
+    }
+
+    private fun small(bitmap: Bitmap): Bitmap = runCatching {
+        if (bitmap.width <= 160) bitmap else Bitmap.createScaledBitmap(bitmap, 160, 160 * bitmap.height / bitmap.width, true)
+    }.getOrDefault(bitmap)
+
+    private companion object {
+        val quietCategories = setOf(
+            Notification.CATEGORY_TRANSPORT,
+            Notification.CATEGORY_PROGRESS,
+            Notification.CATEGORY_SERVICE,
+            Notification.CATEGORY_STATUS,
+            Notification.CATEGORY_SYSTEM,
+        )
+    }
+}

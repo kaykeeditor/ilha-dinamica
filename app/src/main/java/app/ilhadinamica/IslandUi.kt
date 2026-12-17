@@ -568,12 +568,21 @@ private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expand
 }
 
 @Composable
+/** "Tamanho das notificações" in Personalizar: scales the alert and Claude cards. */
+private val K: Float
+    @Composable get() = LocalIslandStyle.current.cardScale
+
+/** Cards get narrower below 100%; above it they keep the full width and only their contents grow. */
+@Composable
+private fun cardWidth(width: Dp): Dp = width * K.coerceAtMost(1f)
+
+@Composable
 private fun AlertCard(c: IslandContent.Alert, g: Geometry, width: Dp) {
-    Column(Modifier.width(width).padding(bottom = 16.dp)) {
+    Column(Modifier.width(cardWidth(width)).padding(bottom = (16 * K).dp)) {
         TopLine(g, c.app, Soft)
-        Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = (18 * K).dp, end = (18 * K).dp, top = (4 * K).dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(c.icon)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width((12 * K).dp))
             Message(c.title, c.text, Modifier.weight(1f))
         }
     }
@@ -582,19 +591,19 @@ private fun AlertCard(c: IslandContent.Alert, g: Geometry, width: Dp) {
 /** The row level with the camera on a card: who it's from on the left, "agora" on the right. */
 @Composable
 private fun TopLine(g: Geometry, from: String, color: Color) {
-    Row(Modifier.fillMaxWidth().height(g.compactHeight).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(from, Modifier.weight(1f), color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().height(g.compactHeight).padding(horizontal = (22 * K).dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(from, Modifier.weight(1f), color = color, fontSize = (13 * K).sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.width(g.cameraGap))
-        Text("agora", Modifier.weight(1f), color = Soft, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1)
+        Text("agora", Modifier.weight(1f), color = Soft, fontSize = (13 * K).sp, textAlign = TextAlign.End, maxLines = 1)
     }
 }
 
 @Composable
 private fun Message(title: String, text: String, modifier: Modifier) {
     Column(modifier) {
-        Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title, color = Color.White, fontSize = (15 * K).sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (text.isNotEmpty()) {
-            Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = (14 * K).sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -641,17 +650,17 @@ private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: Mu
             end = {},
         )
     } else {
-        Column(Modifier.width(width).padding(bottom = 14.dp)) {
+        Column(Modifier.width(cardWidth(width)).padding(bottom = (14 * K).dp)) {
             TopLine(g, "Claude", ClaudeOrange)
-            Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2B1B15)), contentAlignment = Alignment.Center) {
+            Row(Modifier.padding(start = (18 * K).dp, end = (18 * K).dp, top = (4 * K).dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size((40 * K).dp).clip(CircleShape).background(Color(0xFF2B1B15)), contentAlignment = Alignment.Center) {
                     Mascot(Modifier.size(26.dp, 16.dp)) { 0f }
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width((12 * K).dp))
                 Message(c.title, c.text, Modifier.weight(1f))
             }
             if (c.actions.isNotEmpty()) {
-                Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.padding(start = (18 * K).dp, end = (18 * K).dp, top = (10 * K).dp), horizontalArrangement = Arrangement.spacedBy((8 * K).dp)) {
                     c.actions.forEachIndexed { i, action ->
                         ActionButton(action.label, first = i == 0, Modifier.weight(1f)) {
                             IslandState.dismiss()
@@ -668,7 +677,7 @@ private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: Mu
 private fun ActionButton(label: String, first: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
-            .height(36.dp)
+            .height((36 * K).coerceAtLeast(32f).dp)
             .clip(CircleShape)
             .background(if (first) ClaudeOrange else Color.White.copy(alpha = 0.14f))
             .clickable(onClick = onClick),
@@ -677,7 +686,7 @@ private fun ActionButton(label: String, first: Boolean, modifier: Modifier, onCl
         Text(
             label,
             color = if (first) Color(0xFF1F1410) else Color.White,
-            fontSize = 14.sp,
+            fontSize = (14 * K).sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -764,10 +773,10 @@ private fun Art(art: Bitmap?, size: Dp, corner: Dp) {
 private fun AppIcon(icon: Bitmap?) {
     val image = remember(icon) { icon?.asImageBitmap() }
     if (image != null) {
-        Image(image, null, Modifier.size(40.dp))
+        Image(image, null, Modifier.size((40 * K).dp))
     } else {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_bell), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimary)
+        Box(Modifier.size((40 * K).dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_bell), null, Modifier.size((22 * K).dp), tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }

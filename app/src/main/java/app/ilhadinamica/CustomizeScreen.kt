@@ -93,7 +93,7 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
         compactHeight = 26.dp,
         cameraGap = 27.dp,
         maxWidth = minOf(screenWidth - 48, 384).dp,
-        windowHeight = 226.dp,
+        windowHeight = 266.dp,
     )
 
     Column(Modifier.fillMaxSize().background(ground).systemBarsPadding()) {
@@ -107,7 +107,7 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
             Modifier
                 .padding(horizontal = 12.dp)
                 .fillMaxWidth()
-                .height(250.dp)
+                .height(290.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .background(
                     if (lightWallpaper) {
@@ -212,6 +212,13 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
             item { Label("Forma") }
             item {
                 Group(card) {
+                    SliderRow(
+                        "Tamanho das notificações", "${(style.cardScale * 100).roundToInt()}%  ·  avisos e Claude",
+                        style.cardScale, 0.8f..1.15f,
+                        onChange = { change(style.copy(cardScale = it), persist = false) },
+                        onDone = { style.save(context) },
+                    )
+                    Divider()
                     SliderRow(
                         "Arredondamento do cartão", "${style.corner.roundToInt()} dp",
                         style.corner, 12f..40f,

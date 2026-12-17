@@ -19,6 +19,8 @@ data class IslandStyle(
     val outline: Boolean = false,
     /** The light that runs round the border when a notification arrives. */
     val glow: Boolean = false,
+    /** Size of the alert and Claude cards: 0.8 to 1.15, 1 is normal. */
+    val cardScale: Float = 1f,
     /** Corner radius of the open cards, in dp. */
     val corner: Float = 28f,
     /** Room on each side of the camera in the small pill, in dp. */
@@ -57,6 +59,7 @@ data class IslandStyle(
             .putBoolean("outline", outline)
             .putBoolean("glow", glow)
             .putFloat("corner", corner)
+            .putFloat("cardScale", cardScale)
             .putFloat("side", side)
             .putBoolean("bounce", bounce)
             .putBoolean("cover", coverBackground)
@@ -82,6 +85,7 @@ data class IslandStyle(
                 outline = p.getBoolean("outline", d.outline),
                 glow = p.getBoolean("glow", d.glow),
                 corner = p.getFloat("corner", d.corner),
+                cardScale = p.getFloat("cardScale", d.cardScale).coerceIn(0.8f, 1.15f),
                 side = p.getFloat("side", d.side),
                 bounce = p.getBoolean("bounce", d.bounce),
                 coverBackground = p.getBoolean("cover", d.coverBackground),

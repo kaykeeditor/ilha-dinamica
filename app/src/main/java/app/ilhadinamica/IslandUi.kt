@@ -423,7 +423,9 @@ private fun Pill(
     DisposableEffect(Unit) { onDispose { if (!isUnder) onBounds(null) } }
 
     val style = LocalIslandStyle.current.let { if (quick) it.copy(speed = it.speed * QUICK) else it }
-    val corner by animateDpAsState(if (big && !dot) style.corner.dp else g.compactHeight / 2, label = "corner")
+    // The song's name under the narrow music pill keeps a modest corner, or the pill would round into a blob.
+    val bigCorner = if (c is IslandContent.Media && !expanded.value) minOf(style.corner, 18f).dp else style.corner.dp
+    val corner by animateDpAsState(if (big && !dot) bigCorner else g.compactHeight / 2, label = "corner")
 
     // Edge lighting: a light runs round the island's border when a notification arrives.
     val glow = remember(c) {

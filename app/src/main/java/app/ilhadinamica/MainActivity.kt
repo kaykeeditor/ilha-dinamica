@@ -65,12 +65,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
-            var customizing by rememberSaveable { mutableStateOf(false) }
+            var screen by rememberSaveable { mutableStateOf("home") }
             MaterialTheme(colorScheme = if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)) {
-                if (customizing) {
-                    CustomizeScreen(dark) { customizing = false }
-                } else {
-                    SetupScreen(dark) { customizing = true }
+                when (screen) {
+                    "customize" -> CustomizeScreen(dark) { screen = "home" }
+                    "guide" -> GuideScreen(dark) { screen = "home" }
+                    else -> SetupScreen(dark, onCustomize = { screen = "customize" }, onGuide = { screen = "guide" })
                 }
             }
         }
@@ -104,7 +104,7 @@ private object Access {
 }
 
 @Composable
-private fun SetupScreen(dark: Boolean, onCustomize: () -> Unit) {
+private fun SetupScreen(dark: Boolean, onCustomize: () -> Unit, onGuide: () -> Unit) {
     val context = LocalContext.current
     var islandOn by remember { mutableStateOf(false) }
     var listenerOn by remember { mutableStateOf(false) }
@@ -135,6 +135,12 @@ private fun SetupScreen(dark: Boolean, onCustomize: () -> Unit) {
                     fontSize = 15.sp,
                     color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+
+        item {
+            Group(card) {
+                LinkRow("Como usar", "Passo a passo, gestos e como evitar aviso duplicado da Samsung", true, onClick = onGuide)
             }
         }
 

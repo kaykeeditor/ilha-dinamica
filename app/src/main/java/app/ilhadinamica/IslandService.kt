@@ -222,8 +222,8 @@ class IslandService : AccessibilityService() {
     }
 
     private companion object {
-        /** Room below the camera for the largest card (the player), in dp. */
-        const val ISLAND_ROOM_BELOW = 150f
+        /** Room below the camera for the largest card (a Claude request: 2-line title, 3-line text, buttons), in dp. */
+        const val ISLAND_ROOM_BELOW = 200f
 
         fun overlayParams(flags: Int) = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,

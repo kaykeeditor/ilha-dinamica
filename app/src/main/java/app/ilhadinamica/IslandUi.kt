@@ -2,7 +2,10 @@ package app.ilhadinamica
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Job
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
@@ -243,38 +246,47 @@ private fun Pill(
     val turn = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
         if (glow.value > 0f) {
-            launch { turn.animateTo(2f, tween(1600, easing = LinearEasing)) }
-            delay(1100)
+            launch { turn.animateTo(4f, tween(2400, easing = LinearEasing)) }
+            delay(1900)
             glow.animateTo(0f, tween(500))
         }
     }
-    val glowColors = if (c is IslandContent.Claude) {
-        listOf(ClaudeOrange, ClaudeLight, ClaudeOrange)
+    val (glowBase, glowBright) = if (c is IslandContent.Claude) {
+        ClaudeOrange to ClaudeLight
     } else {
-        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.primary)
+        MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.tertiary
     }
 
     Box(
         Modifier
             .onGloballyPositioned { if (!closing) onBounds(it.boundsInRoot().toAndroidRect()) }
-            .animateContentSize(bouncy(powerSave, IntSize.VisibilityThreshold))
+            .drawerSize(powerSave)
             .clip(RoundedCornerShape(corner))
             .background(Color.Black)
             .drawWithContent {
                 drawContent()
                 val alpha = glow.value
                 if (alpha > 0f) {
-                    val stroke = 2.dp.toPx()
+                    val stroke = 2.5.dp.toPx()
+                    val radius = CornerRadius(min(corner.toPx(), size.height / 2) - stroke / 2)
+                    val topLeft = Offset(stroke / 2, stroke / 2)
+                    val inner = Size(size.width - stroke, size.height - stroke)
+                    // A dim ring in the accent colour, and a bright band of light sweeping round it.
+                    drawRoundRect(glowBase, topLeft, inner, radius, Stroke(stroke), alpha = 0.45f * alpha)
                     val angle = turn.value * Math.PI.toFloat()
-                    val r = size.maxDimension
+                    val reach = size.maxDimension / 2
                     val mid = Offset(size.width / 2, size.height / 2)
-                    val tip = Offset(cos(angle) * r, sin(angle) * r)
+                    val tip = Offset(cos(angle) * reach, sin(angle) * reach)
                     drawRoundRect(
-                        brush = Brush.linearGradient(glowColors, start = mid - tip, end = mid + tip),
-                        topLeft = Offset(stroke / 2, stroke / 2),
-                        size = Size(size.width - stroke, size.height - stroke),
-                        cornerRadius = CornerRadius(min(corner.toPx(), size.height / 2) - stroke / 2),
-                        style = Stroke(stroke),
+                        brush = Brush.linearGradient(
+                            0f to Color.Transparent, 0.42f to Color.Transparent, 0.5f to glowBright,
+                            0.58f to Color.Transparent, 1f to Color.Transparent,
+                            start = mid - tip, end = mid + tip,
+                        ),
+                        topLeft = topLeft,
+                        size = inner,
+                        cornerRadius = radius,
+                        style = Stroke(stroke * 1.4f),
                         alpha = alpha,
                     )
                 }
@@ -312,6 +324,55 @@ private fun Pill(
             }
         }
     }
+}
+
+/**
+ * Sizes the island like a drawer. Growing, it stretches to its full width first and then drops down;
+ * shrinking, it rises first and then pulls in from both sides. The content stays centred, so the island
+ * always opens evenly to both sides of the camera.
+ */
+private fun Modifier.drawerSize(powerSave: Boolean): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    val width = remember { Animatable(0f) }
+    val height = remember { Animatable(0f) }
+    // Plain fields, not state: they are written while measuring and must not trigger another layout.
+    val run = remember { DrawerRun() }
+
+    layout { measurable, constraints ->
+        val content = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val next = IntSize(content.width, content.height)
+        val previous = run.target
+        if (next != previous) {
+            run.target = next
+            run.job?.cancel()
+            run.job = scope.launch {
+                if (previous == null) {
+                    width.snapTo(next.width.toFloat())
+                    height.snapTo(next.height.toFloat())
+                    return@launch
+                }
+                val stretch: FiniteAnimationSpec<Float> =
+                    if (powerSave) tween(160) else spring(dampingRatio = 0.62f, stiffness = 420f)
+                val drop: FiniteAnimationSpec<Float> =
+                    if (powerSave) tween(160) else spring(dampingRatio = 0.78f, stiffness = 380f)
+                if (next.height < height.value) {
+                    height.animateTo(next.height.toFloat(), drop)
+                    width.animateTo(next.width.toFloat(), stretch)
+                } else {
+                    width.animateTo(next.width.toFloat(), stretch)
+                    height.animateTo(next.height.toFloat(), drop)
+                }
+            }
+        }
+        val w = (if (width.value > 0f) width.value else next.width.toFloat()).roundToInt().coerceAtLeast(0)
+        val h = (if (height.value > 0f) height.value else next.height.toFloat()).roundToInt().coerceAtLeast(0)
+        layout(w, h) { content.placeRelative((w - content.width) / 2, 0) }
+    }
+}
+
+private class DrawerRun {
+    var target: IntSize? = null
+    var job: Job? = null
 }
 
 private fun androidx.compose.ui.geometry.Rect.toAndroidRect() =
@@ -419,9 +480,9 @@ private fun TopLine(g: Geometry, from: String, color: Color) {
 @Composable
 private fun Message(title: String, text: String, modifier: Modifier) {
     Column(modifier) {
-        Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (text.isNotEmpty()) {
-            Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }

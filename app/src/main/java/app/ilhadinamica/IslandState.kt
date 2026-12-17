@@ -1,6 +1,8 @@
 package app.ilhadinamica
 
 import android.app.ActivityOptions
+import android.app.Notification
+import android.content.Intent
 import android.app.PendingIntent
 import android.content.Context
 import android.graphics.Bitmap
@@ -25,6 +27,8 @@ sealed interface IslandContent {
         val text: String,
         val icon: Bitmap?,
         val open: PendingIntent?,
+        /** The notification's own reply action (WhatsApp, Telegram…), when it offers one. */
+        val reply: Notification.Action? = null,
     ) : IslandContent
 
     data class Charging(val level: Int) : IslandContent
@@ -81,6 +85,20 @@ object IslandState {
     fun dismiss() {
         main.removeCallbacks(clear)
         flash.value = null
+    }
+
+    /** The message being answered from the island; the reply screen reads it. */
+    @Volatile
+    var replyTo: IslandContent.Alert? = null
+
+    /** Opens the reply card for [alert]. Bound system services may start activities from the background. */
+    fun startReply(context: Context, alert: IslandContent.Alert) {
+        replyTo = alert
+        dismiss()
+        context.startActivity(
+            Intent(context, ReplyActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+        )
     }
 
     fun setMedia(content: IslandContent.Media?, transport: MediaController.TransportControls?) {

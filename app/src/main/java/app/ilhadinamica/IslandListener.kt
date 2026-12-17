@@ -105,6 +105,11 @@ class IslandListener : NotificationListenerService() {
         val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         alerted += sbn.key
+        // The same quick-reply action the notification shade offers (WhatsApp, Telegram…). Never on a locked
+        // phone: a reply would be sent in the owner's name by anyone holding it.
+        val replyAction = if (locked) null else n.actions.orEmpty().firstOrNull { action ->
+            action.actionIntent != null && action.remoteInputs.orEmpty().any { it.allowFreeFormInput }
+        }
 
         IslandState.show(
             IslandContent.Alert(
@@ -114,8 +119,10 @@ class IslandListener : NotificationListenerService() {
                 text = if (locked) "Nova notificação" else text,
                 icon = icon,
                 open = n.contentIntent,
+                reply = replyAction,
             ),
-            millis = 4500,
+            // A message you can answer stays a little longer, to give time to tap Responder.
+            millis = if (replyAction != null) 8000 else 4500,
         )
     }
 

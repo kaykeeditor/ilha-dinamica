@@ -25,6 +25,16 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ReplyActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Ilha.Reply"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
         <service
             android:name=".IslandService"
             android:exported="true"

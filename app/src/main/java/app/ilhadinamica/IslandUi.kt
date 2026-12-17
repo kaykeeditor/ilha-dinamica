@@ -719,6 +719,21 @@ private fun AlertCard(c: IslandContent.Alert, g: Geometry, width: Dp) {
             Spacer(Modifier.width((12 * K).dp))
             Message(c.title, c.text, Modifier.weight(1f))
         }
+        if (c.reply != null) {
+            val context = LocalContext.current
+            Box(
+                Modifier
+                    .padding(start = (16 * K).dp, end = (16 * K).dp, top = (8 * K).dp)
+                    .fillMaxWidth()
+                    .height((30 * K).coerceAtLeast(28f).dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable { IslandState.startReply(context, c) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Responder", color = MaterialTheme.colorScheme.onPrimary, fontSize = (13 * K).sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 

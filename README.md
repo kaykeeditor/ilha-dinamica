@@ -29,6 +29,26 @@ Cada um pode ser desligado no app. As cores seguem o papel de parede (Material Y
 4. Se aparecer "Configuração restrita": Configurações › Apps › Ilha dinâmica › ⋮ › **Permitir configurações restritas**, e tente de novo.
 5. Toque em **Testar a ilha**.
 
+### "App bloqueado para proteger seu dispositivo"
+
+No Brasil (e em outros países), o Google Play Protect bloqueia apps baixados fora da Play Store que pedem **acessibilidade** ou **leitura de notificações**. A ilha precisa das duas: sem elas não consegue ficar sobre a câmera nem ver músicas e avisos. Não é vírus, e pagar não muda o bloqueio, porque ele olha as permissões e não quem fez o app. Escolha um caminho:
+
+**Pelo computador (recomendado, a proteção do celular continua ligada)**
+
+1. No celular: Configurações › Sobre o telefone › Informações do software › toque 7 vezes em **Número de compilação**.
+2. Em Configurações › **Opções do desenvolvedor**, ligue **Depuração USB**.
+3. No computador, baixe as [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools) e o `IlhaDinamica.apk`.
+4. Conecte o cabo, aceite o aviso no celular e rode na pasta das Platform Tools:
+   ```
+   adb install caminho/para/IlhaDinamica.apk
+   ```
+
+**Desligando o Play Protect só durante a instalação**
+
+Play Store › sua foto › Play Protect › ⚙️ › desligue **Verificar apps com o Play Protect**, instale o APK e **ligue de novo** em seguida. Enquanto estiver desligado, o celular fica sem essa proteção.
+
+Nos dois casos, siga depois a partir do passo 3 da lista acima.
+
 ## Gerar uma versão nova
 
 Cada envio para `main` compila o APK (aba Actions, em Artifacts). Uma tag `v1.0.1` publica a Release com o APK.

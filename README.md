@@ -2,6 +2,10 @@
 
 Uma ilha dinâmica para o Galaxy S23 Ultra, no estilo One UI: uma pílula preta ao redor da câmera frontal que cresce quando há algo para mostrar.
 
+**[Baixar o APK mais recente](https://github.com/kaykeeditor/ilha-dinamica/releases/latest)** · Android 12 ou mais novo · código aberto (MIT)
+
+> Projeto independente. Não é feito, mantido nem aprovado pela Samsung ou pela Anthropic; "One UI", "Galaxy" e "Claude" pertencem aos seus donos.
+
 ## O que ela mostra
 
 - **Música e vídeos**: capa do álbum à esquerda da câmera. Um toque abre os controles (anterior, tocar/pausar, próxima); tocar na capa abre o app.
@@ -19,7 +23,7 @@ Cada um pode ser desligado no app. As cores seguem o papel de parede (Material Y
 
 ## Instalar no celular
 
-1. Abra a aba **Releases** do repositório no celular e baixe `IlhaDinamica.apk`.
+1. No celular, abra [Releases](https://github.com/kaykeeditor/ilha-dinamica/releases/latest) e baixe `IlhaDinamica.apk`.
 2. Se o Samsung bloquear a instalação: Configurações › Segurança e privacidade › **Bloqueador automático**, desligue enquanto instala.
 3. Abra o app e ative **Serviço da ilha** (Acessibilidade) e **Acesso às notificações**.
 4. Se aparecer "Configuração restrita": Configurações › Apps › Ilha dinâmica › ⋮ › **Permitir configurações restritas**, e tente de novo.
@@ -47,3 +51,7 @@ Sem esses segredos o APK sai assinado com uma chave de teste que muda a cada com
 | `IslandState.kt` | Estado compartilhado e preferências. |
 
 Requer Android 12 ou mais novo.
+
+## Licença
+
+MIT: use, copie, modifique e distribua à vontade. Veja [LICENSE](LICENSE).

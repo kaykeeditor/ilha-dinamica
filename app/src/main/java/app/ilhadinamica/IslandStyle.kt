@@ -18,7 +18,7 @@ data class IslandStyle(
     /** A thin fixed line round the island. */
     val outline: Boolean = false,
     /** The light that runs round the border when a notification arrives. */
-    val glow: Boolean = true,
+    val glow: Boolean = false,
     /** Corner radius of the open cards, in dp. */
     val corner: Float = 28f,
     /** Room on each side of the camera in the small pill, in dp. */

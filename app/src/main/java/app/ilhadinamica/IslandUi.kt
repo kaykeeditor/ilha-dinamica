@@ -485,7 +485,7 @@ private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean) 
 @Composable
 private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expanded: MutableState<Boolean>, powerSave: Boolean) {
   Box(Modifier.width(width)) {
-    // Like the S23 Ultra's player: the cover fills the card, blurred, under a light vignette and a glass rim.
+    // Like the S23 Ultra's player: the cover fills the card, blurred, under a light vignette.
     val cover = remember(c.art) { c.art?.asImageBitmap() }
     if (cover != null) {
         Image(
@@ -509,18 +509,7 @@ private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expand
                     0.8f to Color.Transparent,
                     1f to Color.Black.copy(alpha = 0.45f),
                 ),
-            )
-            .drawWithContent {
-                drawContent()
-                val line = 1.dp.toPx()
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.05f))),
-                    topLeft = Offset(line / 2, line / 2),
-                    size = Size(size.width - line, size.height - line),
-                    cornerRadius = CornerRadius(28.dp.toPx()),
-                    style = Stroke(line),
-                )
-            },
+            ),
     )
     Column(Modifier.width(width).padding(start = 20.dp, end = 20.dp, top = g.compactHeight + 6.dp, bottom = 12.dp)) {
         Row(

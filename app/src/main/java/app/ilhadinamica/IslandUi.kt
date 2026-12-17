@@ -676,10 +676,10 @@ private fun AroundCamera(
     }
 }
 
-private val TIGHT_PAD = 4.dp
+private val TIGHT_PAD = 6.dp
 
-/** Just the camera hole and a hair of room on each side. */
-private fun tightGap(g: Geometry): Dp = (g.cameraGap - 10.dp).coerceAtLeast(12.dp)
+/** The camera hole and a little room on each side, so the cover doesn't look squeezed. */
+private fun tightGap(g: Geometry): Dp = (g.cameraGap - 6.dp).coerceAtLeast(16.dp)
 
 /** The music pill's width: cover, camera, equaliser, nothing more. */
 private fun mediaWidth(g: Geometry): Dp = (g.compactHeight - 8.dp) * 2 + tightGap(g) + TIGHT_PAD * 2
@@ -960,7 +960,7 @@ private fun TiredRobot(c: IslandContent.LowBattery, g: Geometry, powerSave: Bool
         tap.snapTo(0f)
     }
     AroundCamera(
-        g, side = if (said) 84.dp else Side,
+        g, side = if (said) 100.dp else Side,
         start = {
             Robot(
                 Modifier
@@ -976,7 +976,7 @@ private fun TiredRobot(c: IslandContent.LowBattery, g: Geometry, powerSave: Bool
                         withStyle(SpanStyle(color = LowRed)) { append("${c.level}%") }
                     },
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,

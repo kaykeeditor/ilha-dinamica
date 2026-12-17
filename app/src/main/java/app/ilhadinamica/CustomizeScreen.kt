@@ -126,7 +126,7 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
                 Text("5G · 78%", color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(Modifier.align(Alignment.TopCenter).padding(top = 2.dp)) {
-                IslandStage(g, demoMedia, flash, powerSave, style, expanded, onPullDown = {}, onBounds = {})
+                IslandStage(g, demoMedia, flash, powerSave, style, expanded, onPullDown = {}, onBounds = {}, onDismiss = { flash = null })
             }
             // The camera hole sits on top, as on the phone.
             Box(

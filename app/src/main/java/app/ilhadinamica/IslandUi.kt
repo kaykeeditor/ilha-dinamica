@@ -91,8 +91,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.gestures.detectDragGestures
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.sign
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -170,6 +173,8 @@ fun IslandStage(
     expanded: MutableState<Boolean>,
     onPullDown: () -> Unit,
     onBounds: (android.graphics.Rect?) -> Unit,
+    /** Removes the notification on screen; the preview passes its own. */
+    onDismiss: () -> Unit = IslandState::dismiss,
 ) {
     val wallpaper = dynamicDarkColorScheme(LocalContext.current)
     val scheme = style.accent?.let { wallpaper.copy(primary = Color(it), tertiary = Color(it)) } ?: wallpaper
@@ -233,6 +238,7 @@ fun IslandStage(
                         claudeOpen = claudeOpen,
                         onPullDown = onPullDown,
                         onBounds = onBounds,
+                        onDismiss = onDismiss,
                     )
                 }
             }
@@ -254,6 +260,53 @@ private fun Modifier.pullDown(onPullDown: () -> Unit) = pointerInput(onPullDown)
 }
 
 /**
+ * A normal notification follows the finger: a swipe sideways or up throws it away, a short one springs it
+ * back, and a swipe down still opens the notification shade.
+ */
+private fun Modifier.swipeAway(
+    dx: Animatable<Float, AnimationVector1D>,
+    dy: Animatable<Float, AnimationVector1D>,
+    onPullDown: () -> Unit,
+    onDismiss: () -> Unit,
+): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    pointerInput(Unit) {
+        var down = 0f
+        fun back() = scope.launch {
+            launch { dx.animateTo(0f, spring(dampingRatio = 0.7f)) }
+            dy.animateTo(0f, spring(dampingRatio = 0.7f))
+        }
+        detectDragGestures(
+            onDragStart = { down = 0f },
+            onDragCancel = { back() },
+            onDragEnd = {
+                val far = 64.dp.toPx()
+                when {
+                    down > 24.dp.toPx() && abs(dx.value) < far -> {
+                        back()
+                        onPullDown()
+                    }
+                    abs(dx.value) > far || dy.value < -24.dp.toPx() -> scope.launch {
+                        val sideways = abs(dx.value) > abs(dy.value)
+                        launch { if (sideways) dx.animateTo(sign(dx.value) * size.width, tween(180)) }
+                        if (!sideways) dy.animateTo(-size.height.toFloat(), tween(180)) else delay(180)
+                        onDismiss()
+                    }
+                    else -> back()
+                }
+            },
+        ) { change, drag ->
+            change.consume()
+            down += drag.y
+            scope.launch {
+                dx.snapTo(dx.value + drag.x)
+                dy.snapTo((dy.value + drag.y).coerceAtMost(0f))
+            }
+        }
+    }
+}
+
+/**
  * Opens as a dot the size of the camera ring, stretches out to both sides as a rounded pill, and only then
  * shows its content. Closing runs the other way: the content fades, the pill pulls back into the dot.
  */
@@ -270,7 +323,10 @@ private fun Pill(
     claudeOpen: MutableState<Boolean>,
     onPullDown: () -> Unit,
     onBounds: (android.graphics.Rect?) -> Unit,
+    onDismiss: () -> Unit,
 ) {
+    val swipeX = remember(c) { Animatable(0f) }
+    val swipeY = remember(c) { Animatable(0f) }
     var grown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -312,6 +368,12 @@ private fun Pill(
 
     Box(
         Modifier
+            .graphicsLayer {
+                translationX = swipeX.value
+                translationY = swipeY.value
+                val gone = maxOf(abs(swipeX.value) / size.width.coerceAtLeast(1f), -swipeY.value / size.height.coerceAtLeast(1f))
+                alpha = (1f - gone).coerceIn(0f, 1f)
+            }
             .onGloballyPositioned { if (!closing) onBounds(it.boundsInRoot().toAndroidRect()) }
             .drawerSize(style, powerSave)
             .clip(RoundedCornerShape(corner))
@@ -354,17 +416,19 @@ private fun Pill(
                     )
                 }
             }
-            .pullDown(onPullDown)
+            .then(
+                if (c is IslandContent.Alert) Modifier.swipeAway(swipeX, swipeY, onPullDown, onDismiss) else Modifier.pullDown(onPullDown),
+            )
             .clickable(interactionSource = null, indication = null) {
                 when (c) {
                     is IslandContent.Media -> expanded.value = intro || !expanded.value
                     is IslandContent.Alert -> {
-                        IslandState.dismiss()
+                        onDismiss()
                         c.open?.launch()
                     }
-                    is IslandContent.Charging -> IslandState.dismiss()
+                    is IslandContent.Charging -> onDismiss()
                     is IslandContent.Claude -> {
-                        IslandState.dismiss()
+                        onDismiss()
                         c.open?.launch()
                     }
                 }
@@ -615,13 +679,19 @@ private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expand
 private val K: Float
     @Composable get() = LocalIslandStyle.current.cardScale
 
-/** Cards get narrower below 100%; above it they keep the full width and only their contents grow. */
+/**
+ * Alert and Claude cards are narrower than the screen so the clock and the status icons stay visible on
+ * both sides (on the S23 Ultra the battery and 5G sit from about 330 dp): 250 dp at 100%, scaled by
+ * "Tamanho das notificações".
+ */
+private val CardWidth = 250.dp
+
 @Composable
-private fun cardWidth(width: Dp): Dp = width * K.coerceAtMost(1f)
+private fun cardWidth(width: Dp): Dp = minOf(width, CardWidth * K)
 
 @Composable
 private fun AlertCard(c: IslandContent.Alert, g: Geometry, width: Dp) {
-    Column(Modifier.width(cardWidth(width)).padding(bottom = (16 * K).dp)) {
+    Column(Modifier.width(cardWidth(width)).padding(bottom = (10 * K).dp)) {
         TopLine(g, c.app, Soft)
         Row(Modifier.padding(start = (18 * K).dp, end = (18 * K).dp, top = (4 * K).dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(c.icon)
@@ -644,9 +714,10 @@ private fun TopLine(g: Geometry, from: String, color: Color) {
 @Composable
 private fun Message(title: String, text: String, modifier: Modifier) {
     Column(modifier) {
-        Text(title, color = Color.White, fontSize = (15 * K).sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // As short as possible: one line each. A tap on the card opens the whole message in its app.
+        Text(title, color = Color.White, fontSize = (14 * K).sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (text.isNotEmpty()) {
-            Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = (14 * K).sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = (13 * K).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -693,17 +764,26 @@ private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: Mu
             end = {},
         )
     } else {
-        Column(Modifier.width(cardWidth(width)).padding(bottom = (14 * K).dp)) {
+        Column(Modifier.width(cardWidth(width)).padding(bottom = (10 * K).dp)) {
             TopLine(g, "Claude", ClaudeOrange)
             Row(Modifier.padding(start = (18 * K).dp, end = (18 * K).dp, top = (4 * K).dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size((40 * K).dp).clip(CircleShape).background(Color(0xFF2B1B15)), contentAlignment = Alignment.Center) {
-                    Mascot(Modifier.size(26.dp, 16.dp)) { 0f }
+                Box(Modifier.size((32 * K).dp).clip(CircleShape).background(Color(0xFF2B1B15)), contentAlignment = Alignment.Center) {
+                    Mascot(Modifier.size(22.dp, 14.dp)) { 0f }
                 }
                 Spacer(Modifier.width((12 * K).dp))
                 Message(c.title, c.text, Modifier.weight(1f))
             }
-            if (c.actions.isNotEmpty()) {
-                Row(Modifier.padding(start = (18 * K).dp, end = (18 * K).dp, top = (10 * K).dp), horizontalArrangement = Arrangement.spacedBy((8 * K).dp)) {
+            // First the message, then the buttons: a moment later the drawer drops one more step to show them.
+            var showActions by remember(c) { mutableStateOf(false) }
+            LaunchedEffect(c) {
+                delay(if (powerSave) 250 else 650)
+                showActions = true
+            }
+            if (c.actions.isNotEmpty() && showActions) {
+                Row(
+                    Modifier.padding(start = (16 * K).dp, end = (16 * K).dp, top = (8 * K).dp),
+                    horizontalArrangement = Arrangement.spacedBy((8 * K).dp),
+                ) {
                     c.actions.forEachIndexed { i, action ->
                         ActionButton(action.label, first = i == 0, Modifier.weight(1f)) {
                             IslandState.dismiss()
@@ -720,7 +800,7 @@ private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: Mu
 private fun ActionButton(label: String, first: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
         modifier
-            .height((36 * K).coerceAtLeast(32f).dp)
+            .height((30 * K).coerceAtLeast(28f).dp)
             .clip(CircleShape)
             .background(if (first) ClaudeOrange else Color.White.copy(alpha = 0.14f))
             .clickable(onClick = onClick),
@@ -729,7 +809,7 @@ private fun ActionButton(label: String, first: Boolean, modifier: Modifier, onCl
         Text(
             label,
             color = if (first) Color(0xFF1F1410) else Color.White,
-            fontSize = (14 * K).sp,
+            fontSize = (13 * K).sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -816,10 +896,10 @@ private fun Art(art: Bitmap?, size: Dp, corner: Dp) {
 private fun AppIcon(icon: Bitmap?) {
     val image = remember(icon) { icon?.asImageBitmap() }
     if (image != null) {
-        Image(image, null, Modifier.size((40 * K).dp))
+        Image(image, null, Modifier.size((32 * K).dp))
     } else {
-        Box(Modifier.size((40 * K).dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_bell), null, Modifier.size((22 * K).dp), tint = MaterialTheme.colorScheme.onPrimary)
+        Box(Modifier.size((32 * K).dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_bell), null, Modifier.size((18 * K).dp), tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }

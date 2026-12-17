@@ -94,6 +94,10 @@ class IslandListener : NotificationListenerService() {
             return
         }
         if (!Prefs.on(this, Prefs.ALERTS)) return
+        // The system's own low battery warning: the robot on the island already says it.
+        val lowBattery = sbn.packageName == "com.android.systemui" &&
+            (sbn.tag == "low_battery" || n.channelId == "LOWBAT" || n.channelId == "BAT")
+        if (lowBattery && Prefs.on(this, Prefs.LOW_BATTERY)) return
         if (sbn.isOngoing) return
         if (n.category in quietCategories) return
         if (n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0 && sbn.key in alerted) return

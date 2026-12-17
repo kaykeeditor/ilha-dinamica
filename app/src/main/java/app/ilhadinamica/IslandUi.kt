@@ -960,7 +960,7 @@ private fun TiredRobot(c: IslandContent.LowBattery, g: Geometry, powerSave: Bool
         tap.snapTo(0f)
     }
     AroundCamera(
-        g, side = if (said) 100.dp else Side,
+        g, side = if (said) 92.dp else Side,
         start = {
             Robot(
                 Modifier

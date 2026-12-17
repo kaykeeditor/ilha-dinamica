@@ -78,7 +78,12 @@ class IslandService : AccessibilityService() {
     private val batteryLow = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!Prefs.on(context, Prefs.LOW_BATTERY)) return
-            val level = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            // The level the system just announced (the last battery broadcast), the same number it warns about.
+            val status = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val raw = status?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = status?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val level = if (raw >= 0 && scale > 0) raw * 100 / scale
+            else getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             IslandState.show(IslandContent.LowBattery(level), millis = 4500)
         }
     }

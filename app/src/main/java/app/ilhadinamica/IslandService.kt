@@ -74,6 +74,15 @@ class IslandService : AccessibilityService() {
         }
     }
 
+    /** Sent once by the system when the battery gets low (15% on Samsung), so nothing polls the battery. */
+    private val batteryLow = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!Prefs.on(context, Prefs.LOW_BATTERY)) return
+            val level = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            IslandState.show(IslandContent.LowBattery(level), millis = 4500)
+        }
+    }
+
     private val powerSave = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             IslandState.powerSave.value = getSystemService(PowerManager::class.java).isPowerSaveMode
@@ -148,6 +157,7 @@ class IslandService : AccessibilityService() {
         wm.addView(compose, drawParams)
         wm.addView(catcher, touchParams)
         ContextCompat.registerReceiver(this, power, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, batteryLow, IntentFilter(Intent.ACTION_BATTERY_LOW), ContextCompat.RECEIVER_NOT_EXPORTED)
         IslandState.powerSave.value = getSystemService(PowerManager::class.java).isPowerSaveMode
         ContextCompat.registerReceiver(
             this, powerSave, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -216,6 +226,7 @@ class IslandService : AccessibilityService() {
         pendingBounds = null
         if (receiving) {
             unregisterReceiver(power)
+            unregisterReceiver(batteryLow)
             unregisterReceiver(powerSave)
             receiving = false
         }

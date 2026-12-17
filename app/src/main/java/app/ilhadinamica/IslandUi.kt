@@ -87,6 +87,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -391,8 +394,9 @@ private fun Pill(
     LaunchedEffect(under) {
         if (under) {
             // Stays whole until the new card has dropped over it.
-            delay(320)
-            underFade.animateTo(0f, tween(200))
+            // Short, so on a see-through island its text doesn't show through the new card.
+            delay(140)
+            underFade.animateTo(0f, tween(140))
         }
     }
     val swipeX = remember(c) { Animatable(0f) }
@@ -501,7 +505,7 @@ private fun Pill(
                         onDismiss()
                         c.open?.launch()
                     }
-                    is IslandContent.Charging -> onDismiss()
+                    is IslandContent.Charging, is IslandContent.LowBattery -> onDismiss()
                     is IslandContent.Claude -> {
                         onDismiss()
                         c.open?.launch()
@@ -557,6 +561,7 @@ private fun Pill(
                         }
                         is IslandContent.Alert -> AlertCard(shownContent, g, width)
                         is IslandContent.Charging -> ChargingCompact(shownContent, g)
+                        is IslandContent.LowBattery -> TiredRobot(shownContent, g, powerSave)
                         is IslandContent.Claude -> ClaudeCall(shownContent, g, width, open, powerSave)
                     }
                 }
@@ -655,19 +660,35 @@ private fun androidx.compose.ui.geometry.Rect.toAndroidRect() =
 
 /** Left and right of the camera, with equal sides so the camera stays in the middle. */
 @Composable
-private fun AroundCamera(g: Geometry, side: Dp, start: @Composable () -> Unit, end: @Composable () -> Unit) {
-    Row(Modifier.height(g.compactHeight).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(side), contentAlignment = Alignment.CenterStart) { start() }
-        Spacer(Modifier.width(g.cameraGap))
-        Box(Modifier.width(side), contentAlignment = Alignment.CenterEnd) { end() }
+private fun AroundCamera(
+    g: Geometry,
+    side: Dp,
+    /** Hugs the camera ring: both items sit right beside it, with the same thin margin all round. */
+    tight: Boolean = false,
+    start: @Composable () -> Unit,
+    end: @Composable () -> Unit,
+) {
+    val pad = if (tight) TIGHT_PAD else 8.dp
+    Row(Modifier.height(g.compactHeight).padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(side), contentAlignment = if (tight) Alignment.CenterEnd else Alignment.CenterStart) { start() }
+        Spacer(Modifier.width(if (tight) tightGap(g) else g.cameraGap))
+        Box(Modifier.width(side), contentAlignment = if (tight) Alignment.CenterStart else Alignment.CenterEnd) { end() }
     }
 }
+
+private val TIGHT_PAD = 4.dp
+
+/** Just the camera hole and a hair of room on each side. */
+private fun tightGap(g: Geometry): Dp = (g.cameraGap - 10.dp).coerceAtLeast(12.dp)
+
+/** The music pill's width: cover, camera, equaliser, nothing more. */
+private fun mediaWidth(g: Geometry): Dp = (g.compactHeight - 8.dp) * 2 + tightGap(g) + TIGHT_PAD * 2
 
 @Composable
 private fun MediaCompact(c: IslandContent.Media, g: Geometry, powerSave: Boolean, backdrop: Boolean = true) {
     Box {
         AroundCamera(
-            g, side = Side,
+            g, side = g.compactHeight - 8.dp, tight = true,
             start = { Art(c.art, g.compactHeight - 8.dp, 6.dp) },
             end = { Equalizer(MaterialTheme.colorScheme.primary, animate = c.playing && !powerSave) },
         )
@@ -712,8 +733,8 @@ private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean, 
         Text(
             name,
             Modifier
-                .width(Side * 2 + g.cameraGap + 16.dp)
-                .padding(start = 12.dp, end = 12.dp, bottom = 7.dp)
+                .width(mediaWidth(g))
+                .padding(start = 6.dp, end = 6.dp, bottom = 6.dp)
                 .then(if (powerSave) Modifier else Modifier.basicMarquee(initialDelayMillis = 400)),
             color = Color.White,
             fontSize = 11.sp,
@@ -912,6 +933,85 @@ private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: Mu
                     }
                 }
             }
+        }
+    }
+}
+
+private val RobotGreen = Color(0xFF3DDC84)
+private val LowRed = Color(0xFFFF6B5B)
+
+/**
+ * Low battery, the same way the Claude mascot calls: the little robot slides out from under the island's
+ * edge, taps it twice, and on the second tap the island stretches just enough to say it's tired.
+ */
+@Composable
+private fun TiredRobot(c: IslandContent.LowBattery, g: Geometry, powerSave: Boolean) {
+    val peek = remember(c) { Animatable(0f) }
+    val tap = remember(c) { Animatable(0f) }
+    var said by remember(c) { mutableStateOf(false) }
+    LaunchedEffect(c) {
+        peek.animateTo(1f, if (powerSave) tween(180) else spring(dampingRatio = 0.75f, stiffness = 320f))
+        delay(100)
+        tap.animateTo(1f, tween(90))
+        tap.animateTo(0f, tween(150))
+        delay(90)
+        tap.animateTo(1f, tween(90))
+        said = true
+        tap.snapTo(0f)
+    }
+    AroundCamera(
+        g, side = if (said) 84.dp else Side,
+        start = {
+            Robot(
+                Modifier
+                    .size(26.dp, 16.dp)
+                    .graphicsLayer { translationX = (-40.dp.toPx() * (1 - peek.value)).roundToInt().toFloat() },
+            ) { tap.value }
+        },
+        end = {
+            if (said) {
+                Text(
+                    buildAnnotatedString {
+                        append("Tô cansado ")
+                        withStyle(SpanStyle(color = LowRed)) { append("${c.level}%") }
+                    },
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        },
+    )
+}
+
+/** The Android robot as pixel art on the same 13 x 8 grid as the Claude mascot, with sleepy eyes. */
+@Composable
+private fun Robot(modifier: Modifier, tap: () -> Float) {
+    Canvas(modifier) {
+        val u = floor(size.width / 13f).coerceAtLeast(1f)
+        val ox = floor((size.width - 13 * u) / 2)
+        val oy = floor((size.height - 8 * u) / 2)
+        fun cell(x: Int, y: Int, w: Int, h: Int, color: Color = RobotGreen) =
+            drawRect(color, Offset(ox + x * u, oy + y * u), Size(w * u, h * u))
+        val t = tap()
+        cell(3, 0, 1, 1)
+        cell(9, 0, 1, 1)
+        cell(4, 1, 5, 1)
+        cell(3, 2, 7, 2)
+        cell(5, 3, 1, 1, Color.Black)
+        cell(7, 3, 1, 1, Color.Black)
+        cell(3, 5, 7, 3)
+        cell(1, 5, 1, 2)
+        if (t >= 0.5f) cell(11, 3, 2, 1) else cell(11, 5, 1, 2)
+        if (t > 0f) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.55f * t),
+                radius = u * (1f + 2.2f * t),
+                center = Offset(ox + 13.5f * u, oy + 2.5f * u),
+                style = Stroke(width = u * 0.5f),
+            )
         }
     }
 }

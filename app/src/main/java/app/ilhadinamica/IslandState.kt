@@ -33,6 +33,9 @@ sealed interface IslandContent {
 
     data class Charging(val level: Int) : IslandContent
 
+    /** The battery ran low: the little robot taps the island and says it's tired. */
+    data class LowBattery(val level: Int) : IslandContent
+
     /** A notification from the Claude app, such as a session that finished or needs an answer. */
     data class Claude(
         val title: String,
@@ -111,6 +114,7 @@ object Prefs {
     const val MEDIA = "media"
     const val ALERTS = "alerts"
     const val CHARGING = "charging"
+    const val LOW_BATTERY = "low_battery"
     const val CLAUDE = "claude"
 
     private fun prefs(context: Context) = context.getSharedPreferences("ilha", Context.MODE_PRIVATE)

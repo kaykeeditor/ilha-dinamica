@@ -185,6 +185,8 @@ private fun SetupScreen(dark: Boolean, onCustomize: () -> Unit) {
                 Divider()
                 PrefRow(Prefs.CHARGING, "Carregamento", "Nível da bateria ao conectar o carregador")
                 Divider()
+                PrefRow(Prefs.LOW_BATTERY, "Bateria fraca", "O robozinho toca na ilha e avisa que está cansado")
+                Divider()
                 PrefRow(Prefs.CLAUDE, "Claude", "O mascote toca na ilha quando uma sessão termina ou pede aprovação")
             }
         }

@@ -78,7 +78,7 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
     // Demo messages close by themselves, like the real ones.
     LaunchedEffect(flash) {
         val shown = flash ?: return@LaunchedEffect
-        delay(if (shown is IslandContent.Claude) 9000 else if (shown is IslandContent.Alert) 4500 else 3000)
+        delay(if (shown is IslandContent.Claude) 9000 else if (shown is IslandContent.Alert || shown is IslandContent.LowBattery) 4500 else 3000)
         if (flash === shown) flash = null
     }
     fun show(content: IslandContent, millis: Long) {
@@ -171,6 +171,7 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
             }
             item { Chip("Abrir player", expanded.value, enabled = music) { expanded.value = !expanded.value } }
             item { Chip("Carregando", false) { show(IslandContent.Charging(78), 3000) } }
+            item { Chip("Bateria fraca", false) { show(IslandContent.LowBattery(15), 4500) } }
             item { Chip("Fechar", false) { flash = null; music = false; expanded.value = false } }
         }
 

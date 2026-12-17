@@ -123,7 +123,10 @@ fun GuideScreen(dark: Boolean, onBack: () -> Unit) {
 
 private fun openAppNotifications(context: Context) {
     runCatching { context.startActivity(Intent("android.settings.ALL_APPS_NOTIFICATION_SETTINGS")) }
-        .onFailure { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_SETTINGS)) }
+        .onFailure {
+            runCatching { context.startActivity(Intent("android.settings.NOTIFICATION_SETTINGS")) }
+                .onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
 }
 
 @Composable

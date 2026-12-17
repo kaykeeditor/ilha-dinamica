@@ -171,6 +171,8 @@ private fun SetupScreen(dark: Boolean) {
                 PrefRow(Prefs.ALERTS, "Notificações", "Avisos novos por alguns segundos")
                 Divider()
                 PrefRow(Prefs.CHARGING, "Carregamento", "Nível da bateria ao conectar o carregador")
+                Divider()
+                PrefRow(Prefs.CLAUDE, "Claude", "O mascote toca na ilha quando uma sessão termina ou chama você")
             }
         }
 
@@ -181,6 +183,13 @@ private fun SetupScreen(dark: Boolean) {
                     IslandState.show(
                         IslandContent.Alert("Ilha dinâmica", "Tudo pronto", "É assim que seus avisos vão aparecer.", null, null),
                         millis = 4500,
+                    )
+                }
+                Divider()
+                LinkRow("Testar o Claude", if (islandOn) "O mascote chama sua atenção na ilha" else "Ative o serviço da ilha primeiro", false, enabled = islandOn) {
+                    IslandState.show(
+                        IslandContent.Claude("Sessão concluída", "O Claude terminou o planejamento e espera você.", null),
+                        millis = 8000,
                     )
                 }
             }

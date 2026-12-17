@@ -28,6 +28,13 @@ sealed interface IslandContent {
     ) : IslandContent
 
     data class Charging(val level: Int) : IslandContent
+
+    /** A notification from the Claude app, such as a session that finished or needs an answer. */
+    data class Claude(
+        val title: String,
+        val text: String,
+        val open: PendingIntent?,
+    ) : IslandContent
 }
 
 /** Shared between the two services and the settings screen; all of them run in one process. */
@@ -63,6 +70,7 @@ object Prefs {
     const val MEDIA = "media"
     const val ALERTS = "alerts"
     const val CHARGING = "charging"
+    const val CLAUDE = "claude"
 
     private fun prefs(context: Context) = context.getSharedPreferences("ilha", Context.MODE_PRIVATE)
 

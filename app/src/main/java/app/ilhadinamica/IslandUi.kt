@@ -3,9 +3,11 @@ package app.ilhadinamica
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -48,6 +50,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -66,6 +71,7 @@ data class Geometry(
 )
 
 private val Charge = Color(0xFF4CD964)
+private val ClaudeOrange = Color(0xFFD97757)
 private val Soft = Color.White.copy(alpha = 0.62f)
 
 @Composable
@@ -100,7 +106,10 @@ fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>) {
 
 @Composable
 private fun Pill(c: IslandContent, g: Geometry, expanded: MutableState<Boolean>) {
-    val big = c is IslandContent.Alert || (c is IslandContent.Media && expanded.value)
+    val claudeOpen = remember(c) { mutableStateOf(false) }
+    val big = c is IslandContent.Alert ||
+        (c is IslandContent.Media && expanded.value) ||
+        (c is IslandContent.Claude && claudeOpen.value)
     val corner by animateDpAsState(if (big) 32.dp else g.compactHeight / 2, label = "corner")
     val width = minOf(g.maxWidth, 384.dp)
 
@@ -117,6 +126,10 @@ private fun Pill(c: IslandContent, g: Geometry, expanded: MutableState<Boolean>)
                         c.open?.launch()
                     }
                     is IslandContent.Charging -> IslandState.dismiss()
+                    is IslandContent.Claude -> {
+                        IslandState.dismiss()
+                        c.open?.launch()
+                    }
                 }
             },
     ) {
@@ -125,6 +138,87 @@ private fun Pill(c: IslandContent, g: Geometry, expanded: MutableState<Boolean>)
                 if (expanded.value) MediaExpanded(c, g, width, expanded) else MediaCompact(c, g)
             is IslandContent.Alert -> AlertCard(c, g, width)
             is IslandContent.Charging -> ChargingCompact(c, g)
+            is IslandContent.Claude -> ClaudeCall(c, g, width, claudeOpen)
+        }
+    }
+}
+
+/**
+ * The mascot peeks in from the island's left edge, taps the island twice, then the message opens.
+ * The animation runs once, about 1.5 s, and only redraws during that time.
+ */
+@Composable
+private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: MutableState<Boolean>) {
+    val peek = remember(c) { Animatable(0f) }
+    val tap = remember(c) { Animatable(0f) }
+    LaunchedEffect(c) {
+        peek.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 320f))
+        delay(120)
+        repeat(2) {
+            tap.animateTo(1f, tween(90))
+            tap.animateTo(0f, tween(150))
+            delay(90)
+        }
+        delay(300)
+        open.value = true
+    }
+
+    if (!open.value) {
+        AroundCamera(
+            g, side = 72.dp,
+            start = {
+                Mascot(
+                    Modifier
+                        .size(26.dp, 16.dp)
+                        .graphicsLayer { translationX = -40.dp.toPx() * (1 - peek.value) },
+                ) { tap.value }
+            },
+            end = { Text("Claude", color = ClaudeOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
+        )
+    } else {
+        Column(Modifier.width(width).padding(bottom = 16.dp)) {
+            Row(Modifier.fillMaxWidth().height(g.compactHeight).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Claude", Modifier.weight(1f), color = ClaudeOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Spacer(Modifier.width(g.cameraGap))
+                Text("agora", Modifier.weight(1f), color = Soft, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1)
+            }
+            Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2B1B15)), contentAlignment = Alignment.Center) {
+                    Mascot(Modifier.size(26.dp, 16.dp)) { 0f }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(c.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (c.text.isNotEmpty()) {
+                        Text(c.text, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A small pixel critter on a 13 x 8 grid. Its right arm reaches out and back as [tap] goes 0 → 1 → 0. */
+@Composable
+private fun Mascot(modifier: Modifier, tap: () -> Float) {
+    Canvas(modifier) {
+        val u = size.width / 13f
+        fun cell(x: Float, y: Float, w: Float, h: Float, color: Color = ClaudeOrange) =
+            drawRect(color, Offset(x * u, y * u), Size(w * u, h * u))
+        val t = tap()
+        cell(2f, 0f, 8f, 6f)
+        cell(4f, 1.5f, 1f, 2f, Color.Black)
+        cell(7f, 1.5f, 1f, 2f, Color.Black)
+        cell(0f, 3f, 2f, 1f)
+        cell(10f, 3f - t, 2f + t, 1f)
+        for (x in floatArrayOf(3f, 5f, 6f, 8f)) cell(x, 6f, 1f, 2f)
+        if (t > 0f) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.55f * t),
+                radius = u * (1f + 2.2f * t),
+                center = Offset((12.6f + t) * u, (3.5f - t) * u),
+                style = Stroke(width = u * 0.5f),
+            )
         }
     }
 }

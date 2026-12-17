@@ -80,8 +80,10 @@ class IslandListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (!Prefs.on(this, Prefs.ALERTS)) return
         val n = sbn.notification
+        val (app, icon) = appInfo(sbn.packageName)
+        val claude = sbn.packageName == CLAUDE_PACKAGE || app == "Claude"
+        if (!Prefs.on(this, if (claude) Prefs.CLAUDE else Prefs.ALERTS)) return
         if (sbn.packageName == packageName || sbn.isOngoing) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (n.category in quietCategories) return
@@ -90,11 +92,23 @@ class IslandListener : NotificationListenerService() {
         val ranking = Ranking()
         if (currentRanking.getRanking(sbn.key, ranking) && ranking.importance < NotificationManager.IMPORTANCE_DEFAULT) return
 
-        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
+        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: if (claude) "Claude" else return
         val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        val (app, icon) = appInfo(sbn.packageName)
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         alerted += sbn.key
+
+        if (claude) {
+            IslandState.show(
+                IslandContent.Claude(
+                    title = if (locked) "Claude" else title,
+                    text = if (locked) "Tem novidade para você" else text,
+                    open = n.contentIntent,
+                ),
+                // The mascot's entrance and taps take about 1.5 s before the message opens.
+                millis = 8000,
+            )
+            return
+        }
 
         IslandState.show(
             IslandContent.Alert(
@@ -126,6 +140,8 @@ class IslandListener : NotificationListenerService() {
     }.getOrDefault(bitmap)
 
     private companion object {
+        const val CLAUDE_PACKAGE = "com.anthropic.claude"
+
         val quietCategories = setOf(
             Notification.CATEGORY_TRANSPORT,
             Notification.CATEGORY_PROGRESS,

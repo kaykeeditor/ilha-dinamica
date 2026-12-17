@@ -7,6 +7,7 @@ Uma ilha dinâmica para o Galaxy S23 Ultra, no estilo One UI: uma pílula preta 
 - **Música e vídeos**: capa do álbum à esquerda da câmera. Um toque abre os controles (anterior, tocar/pausar, próxima); tocar na capa abre o app.
 - **Notificações**: o app, o título e o texto por 4,5 segundos. Um toque abre a notificação. Com a tela bloqueada, mostra só o nome do app.
 - **Carregamento**: o nível da bateria ao conectar o carregador.
+- **Claude**: quando o app do Claude avisa que uma sessão terminou ou precisa de você, o mascote espia pela borda da ilha, dá dois toquinhos nela e mostra a mensagem. Um toque abre a sessão. Funciona com as notificações do app do Claude ligadas.
 
 Cada um pode ser desligado no app. As cores seguem o papel de parede (Material You) e o texto usa a fonte do sistema, que no Galaxy é a da Samsung.
 

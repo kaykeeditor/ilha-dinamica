@@ -172,7 +172,7 @@ private fun SetupScreen(dark: Boolean) {
                 Divider()
                 PrefRow(Prefs.CHARGING, "Carregamento", "Nível da bateria ao conectar o carregador")
                 Divider()
-                PrefRow(Prefs.CLAUDE, "Claude", "O mascote toca na ilha quando uma sessão termina ou chama você")
+                PrefRow(Prefs.CLAUDE, "Claude", "O mascote toca na ilha quando uma sessão termina ou pede aprovação")
             }
         }
 
@@ -188,8 +188,13 @@ private fun SetupScreen(dark: Boolean) {
                 Divider()
                 LinkRow("Testar o Claude", if (islandOn) "O mascote chama sua atenção na ilha" else "Ative o serviço da ilha primeiro", false, enabled = islandOn) {
                     IslandState.show(
-                        IslandContent.Claude("Sessão concluída", "O Claude terminou o planejamento e espera você.", null),
-                        millis = 8000,
+                        IslandContent.Claude(
+                            "O Claude precisa da sua aprovação",
+                            "Rodar um comando na pasta do projeto",
+                            null,
+                            listOf(IslandAction("Aprovar", null), IslandAction("Negar", null)),
+                        ),
+                        millis = 10000,
                     )
                 }
             }

@@ -4,23 +4,24 @@ import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlin.math.floor
-import kotlin.math.roundToInt
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,30 +44,41 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.delay
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class Geometry(
     val visible: Boolean = true,
@@ -77,16 +89,28 @@ data class Geometry(
 
 private val Charge = Color(0xFF4CD964)
 private val ClaudeOrange = Color(0xFFD97757)
+private val ClaudeLight = Color(0xFFF6C9AE)
 private val Soft = Color.White.copy(alpha = 0.62f)
 
-/** Room below the camera for the largest card (player controls), so the window never grows mid-animation. */
+/** Room below the camera for the largest card, so the window never grows mid-animation. */
 private val BigExtra = 150.dp
+
+/** Each side of the camera in the small pill: just the cover art or an icon, so the status bar stays visible. */
+private val Side = 40.dp
+
+/** How long a new song's name shows before the island shrinks back to cover and equaliser. */
+private const val INTRO_MS = 3500L
+
+/** A bounce where there's battery to spare, a short plain move in Battery Saver. */
+private fun <T> bouncy(powerSave: Boolean, threshold: T): FiniteAnimationSpec<T> =
+    if (powerSave) tween(180) else spring(dampingRatio = 0.6f, stiffness = 420f, visibilityThreshold = threshold)
 
 @Composable
 fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> Unit) {
     MaterialTheme(colorScheme = dynamicDarkColorScheme(LocalContext.current)) {
         val media by IslandState.media.collectAsState()
         val flash by IslandState.flash.collectAsState()
+        val powerSave by IslandState.powerSave.collectAsState()
         val playing = media
         val current: IslandContent? = when {
             !g.visible -> null
@@ -94,7 +118,6 @@ fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> U
             playing != null && (playing.playing || expanded.value) -> playing
             else -> null
         }
-        LaunchedEffect(current == null) { if (current == null) expanded.value = false }
 
         // Keeps the last content on screen while the island shrinks away.
         var last by remember { mutableStateOf(current) }
@@ -102,10 +125,30 @@ fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> U
         val shown = current ?: last
 
         val claudeOpen = remember(shown) { mutableStateOf(false) }
-        // A repeated Claude message equals the last one, so reset here or it would skip the mascot.
-        LaunchedEffect(current == null) { if (current == null) claudeOpen.value = false }
+        LaunchedEffect(current == null) {
+            if (current == null) {
+                expanded.value = false
+                // A repeated Claude message equals the last one, so reset here or it would skip the mascot.
+                claudeOpen.value = false
+            }
+        }
+
+        // A new song shows its name for a few seconds, then the island shrinks to cover and equaliser.
+        val track = playing?.takeIf { it.playing }?.let { it.title + "\n" + it.artist }
+        var intro by remember { mutableStateOf(false) }
+        LaunchedEffect(track) {
+            if (track == null) {
+                intro = false
+            } else {
+                intro = true
+                delay(INTRO_MS)
+                intro = false
+            }
+        }
+        val introNow = intro && shown is IslandContent.Media && !expanded.value
+
         val big = shown is IslandContent.Alert ||
-            (shown is IslandContent.Media && expanded.value) ||
+            (shown is IslandContent.Media && (expanded.value || introNow)) ||
             (shown is IslandContent.Claude && claudeOpen.value)
 
         // The window takes its final size at once and keeps it until the island has finished shrinking.
@@ -120,6 +163,12 @@ fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> U
         val width = minOf(g.maxWidth, 384.dp)
         val height = if (big || tall) g.compactHeight + BigExtra else g.compactHeight
 
+        // The island grows out of the camera to both sides at once, and goes back into it.
+        val density = LocalDensity.current
+        val camera = with(density) { IntSize((g.cameraGap - 10.dp).roundToPx().coerceAtLeast(1), g.compactHeight.roundToPx()) }
+        val enter = expandIn(bouncy(powerSave, IntSize.VisibilityThreshold), Alignment.TopCenter) { camera } + fadeIn(tween(90))
+        val exit = shrinkOut(tween(220), Alignment.TopCenter) { camera } + fadeOut(tween(160, delayMillis = 60))
+
         Box(Modifier.size(if (active) width else 0.dp, if (active) height else 0.dp), contentAlignment = Alignment.TopCenter) {
             // The see-through part of the window: a tap folds the island, a swipe down still opens the notification shade.
             Box(
@@ -128,12 +177,8 @@ fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> U
                     .pullDown(onPullDown)
                     .clickable(interactionSource = null, indication = null) { expanded.value = false },
             )
-            AnimatedVisibility(
-                visibleState = visibility,
-                enter = scaleIn(initialScale = 0.4f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeIn(),
-                exit = scaleOut(targetScale = 0.4f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeOut(),
-            ) {
-                shown?.let { Pill(it, g, width, big, expanded, claudeOpen, onPullDown) }
+            AnimatedVisibility(visibleState = visibility, enter = enter, exit = exit) {
+                shown?.let { Pill(it, g, width, big, introNow, powerSave, expanded, claudeOpen, onPullDown) }
             }
         }
     }
@@ -157,21 +202,58 @@ private fun Pill(
     g: Geometry,
     width: Dp,
     big: Boolean,
+    intro: Boolean,
+    powerSave: Boolean,
     expanded: MutableState<Boolean>,
     claudeOpen: MutableState<Boolean>,
     onPullDown: () -> Unit,
 ) {
-    val corner by animateDpAsState(if (big) 32.dp else g.compactHeight / 2, label = "corner")
+    val corner by animateDpAsState(if (big) 28.dp else g.compactHeight / 2, label = "corner")
+
+    // Edge lighting: a light runs round the island's border when a notification arrives.
+    val glow = remember(c) { Animatable(if (!powerSave && (c is IslandContent.Alert || c is IslandContent.Claude)) 1f else 0f) }
+    val turn = remember(c) { Animatable(0f) }
+    LaunchedEffect(c) {
+        if (glow.value > 0f) {
+            launch { turn.animateTo(2f, tween(1600, easing = LinearEasing)) }
+            delay(1100)
+            glow.animateTo(0f, tween(500))
+        }
+    }
+    val glowColors = if (c is IslandContent.Claude) {
+        listOf(ClaudeOrange, ClaudeLight, ClaudeOrange)
+    } else {
+        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.primary)
+    }
 
     Box(
         Modifier
-            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
+            .animateContentSize(bouncy(powerSave, IntSize.VisibilityThreshold))
             .clip(RoundedCornerShape(corner))
             .background(Color.Black)
+            .drawWithContent {
+                drawContent()
+                val alpha = glow.value
+                if (alpha > 0f) {
+                    val stroke = 2.dp.toPx()
+                    val angle = turn.value * Math.PI.toFloat()
+                    val r = size.maxDimension
+                    val mid = Offset(size.width / 2, size.height / 2)
+                    val tip = Offset(cos(angle) * r, sin(angle) * r)
+                    drawRoundRect(
+                        brush = Brush.linearGradient(glowColors, start = mid - tip, end = mid + tip),
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(min(corner.toPx(), size.height / 2) - stroke / 2),
+                        style = Stroke(stroke),
+                        alpha = alpha,
+                    )
+                }
+            }
             .pullDown(onPullDown)
             .clickable(interactionSource = null, indication = null) {
                 when (c) {
-                    is IslandContent.Media -> expanded.value = !expanded.value
+                    is IslandContent.Media -> expanded.value = intro || !expanded.value
                     is IslandContent.Alert -> {
                         IslandState.dismiss()
                         c.open?.launch()
@@ -185,97 +267,14 @@ private fun Pill(
             },
     ) {
         when (c) {
-            is IslandContent.Media ->
-                if (expanded.value) MediaExpanded(c, g, width, expanded) else MediaCompact(c, g)
+            is IslandContent.Media -> when {
+                expanded.value -> MediaExpanded(c, g, width, expanded)
+                intro -> MediaIntro(c, g, width, powerSave)
+                else -> MediaCompact(c, g, powerSave)
+            }
             is IslandContent.Alert -> AlertCard(c, g, width)
             is IslandContent.Charging -> ChargingCompact(c, g)
-            is IslandContent.Claude -> ClaudeCall(c, g, width, claudeOpen)
-        }
-    }
-}
-
-/**
- * The mascot peeks in from the island's left edge, taps the island twice, then the message opens.
- * The animation runs once, about 1.5 s, and only redraws during that time.
- */
-@Composable
-private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: MutableState<Boolean>) {
-    val peek = remember(c) { Animatable(0f) }
-    val tap = remember(c) { Animatable(0f) }
-    LaunchedEffect(c) {
-        peek.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 320f))
-        delay(120)
-        repeat(2) {
-            tap.animateTo(1f, tween(90))
-            tap.animateTo(0f, tween(150))
-            delay(90)
-        }
-        delay(300)
-        open.value = true
-    }
-
-    if (!open.value) {
-        AroundCamera(
-            g, side = 72.dp,
-            start = {
-                Mascot(
-                    Modifier
-                        .size(26.dp, 16.dp)
-                        // Whole pixels only: a fractional shift resamples the pixel art and makes it shimmer.
-                        .graphicsLayer { translationX = (-40.dp.toPx() * (1 - peek.value)).roundToInt().toFloat() },
-                ) { tap.value }
-            },
-            end = { Text("Claude", color = ClaudeOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
-        )
-    } else {
-        Column(Modifier.width(width).padding(bottom = 16.dp)) {
-            Row(Modifier.fillMaxWidth().height(g.compactHeight).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Claude", Modifier.weight(1f), color = ClaudeOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Spacer(Modifier.width(g.cameraGap))
-                Text("agora", Modifier.weight(1f), color = Soft, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1)
-            }
-            Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2B1B15)), contentAlignment = Alignment.Center) {
-                    Mascot(Modifier.size(26.dp, 16.dp)) { 0f }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(c.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (c.text.isNotEmpty()) {
-                        Text(c.text, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * A small pixel critter on a 13 x 8 grid. Every cell is a whole number of screen pixels, so no seams
- * show between cells. The right arm jumps between two poses, like pixel art, as [tap] passes 0.5.
- */
-@Composable
-private fun Mascot(modifier: Modifier, tap: () -> Float) {
-    Canvas(modifier) {
-        val u = floor(size.width / 13f).coerceAtLeast(1f)
-        val ox = floor((size.width - 13 * u) / 2)
-        val oy = floor((size.height - 8 * u) / 2)
-        fun cell(x: Int, y: Int, w: Int, h: Int, color: Color = ClaudeOrange) =
-            drawRect(color, Offset(ox + x * u, oy + y * u), Size(w * u, h * u))
-        val t = tap()
-        cell(2, 0, 8, 6)
-        cell(4, 1, 1, 2, Color.Black)
-        cell(7, 1, 1, 2, Color.Black)
-        cell(0, 3, 2, 1)
-        if (t >= 0.5f) cell(10, 2, 3, 1) else cell(10, 3, 2, 1)
-        for (x in intArrayOf(3, 5, 6, 8)) cell(x, 6, 1, 2)
-        if (t > 0f) {
-            drawCircle(
-                color = Color.White.copy(alpha = 0.55f * t),
-                radius = u * (1f + 2.2f * t),
-                center = Offset(ox + 13.5f * u, oy + 2.5f * u),
-                style = Stroke(width = u * 0.5f),
-            )
+            is IslandContent.Claude -> ClaudeCall(c, g, width, claudeOpen, powerSave)
         }
     }
 }
@@ -291,12 +290,39 @@ private fun AroundCamera(g: Geometry, side: Dp, start: @Composable () -> Unit, e
 }
 
 @Composable
-private fun MediaCompact(c: IslandContent.Media, g: Geometry) {
+private fun MediaCompact(c: IslandContent.Media, g: Geometry, powerSave: Boolean) {
     AroundCamera(
-        g, side = 72.dp,
-        start = { Art(c.art, g.compactHeight - 10.dp, 7.dp) },
-        end = { Bars(MaterialTheme.colorScheme.primary) },
+        g, side = Side,
+        start = { Art(c.art, g.compactHeight - 8.dp, 6.dp) },
+        end = { Equalizer(MaterialTheme.colorScheme.primary, animate = c.playing && !powerSave) },
     )
+}
+
+/** A small banner for the first seconds of a song: cover and equaliser by the camera, the name below. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MediaIntro(c: IslandContent.Media, g: Geometry, width: Dp, powerSave: Boolean) {
+    Column(Modifier.width(minOf(width, 240.dp)).padding(bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().height(g.compactHeight).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Art(c.art, g.compactHeight - 8.dp, 6.dp)
+            Spacer(Modifier.weight(1f))
+            Equalizer(MaterialTheme.colorScheme.primary, animate = !powerSave)
+        }
+        val name = if (c.artist.isEmpty()) c.title else c.title + "  ·  " + c.artist
+        Text(
+            name,
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .then(if (powerSave) Modifier else Modifier.basicMarquee(initialDelayMillis = 500)),
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = if (powerSave) TextOverflow.Ellipsis else TextOverflow.Clip,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable
@@ -334,20 +360,31 @@ private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expand
 @Composable
 private fun AlertCard(c: IslandContent.Alert, g: Geometry, width: Dp) {
     Column(Modifier.width(width).padding(bottom = 16.dp)) {
-        Row(Modifier.fillMaxWidth().height(g.compactHeight).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(c.app, Modifier.weight(1f), color = Soft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(g.cameraGap))
-            Text("agora", Modifier.weight(1f), color = Soft, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1)
-        }
+        TopLine(g, c.app, Soft)
         Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             AppIcon(c.icon)
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(c.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (c.text.isNotEmpty()) {
-                    Text(c.text, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            Message(c.title, c.text, Modifier.weight(1f))
+        }
+    }
+}
+
+/** The row level with the camera on a card: who it's from on the left, "agora" on the right. */
+@Composable
+private fun TopLine(g: Geometry, from: String, color: Color) {
+    Row(Modifier.fillMaxWidth().height(g.compactHeight).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(from, Modifier.weight(1f), color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(g.cameraGap))
+        Text("agora", Modifier.weight(1f), color = Soft, fontSize = 13.sp, textAlign = TextAlign.End, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Message(title: String, text: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (text.isNotEmpty()) {
+            Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -355,16 +392,149 @@ private fun AlertCard(c: IslandContent.Alert, g: Geometry, width: Dp) {
 @Composable
 private fun ChargingCompact(c: IslandContent.Charging, g: Geometry) {
     AroundCamera(
-        g, side = 96.dp,
-        start = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_bolt), null, Modifier.size(16.dp), tint = Charge)
-                Spacer(Modifier.width(4.dp))
-                Text("Carregando", color = Color.White, fontSize = 13.sp, maxLines = 1)
-            }
-        },
-        end = { Text("${c.level}%", color = Charge, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
+        g, side = Side,
+        start = { Icon(painterResource(R.drawable.ic_bolt), "Carregando", Modifier.size(16.dp), tint = Charge) },
+        end = { Text("${c.level}%", color = Charge, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
     )
+}
+
+/**
+ * The mascot slides out from under the island's left edge, taps the island twice, and the message
+ * opens on the second tap. The animation runs once, about 1 s, and only redraws during that time.
+ */
+@Composable
+private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: MutableState<Boolean>, powerSave: Boolean) {
+    val peek = remember(c) { Animatable(0f) }
+    val tap = remember(c) { Animatable(0f) }
+    LaunchedEffect(c) {
+        peek.animateTo(1f, if (powerSave) tween(180) else spring(dampingRatio = 0.75f, stiffness = 320f))
+        delay(100)
+        tap.animateTo(1f, tween(90))
+        tap.animateTo(0f, tween(150))
+        delay(90)
+        tap.animateTo(1f, tween(90))
+        open.value = true
+        tap.snapTo(0f)
+    }
+
+    if (!open.value) {
+        AroundCamera(
+            g, side = Side,
+            start = {
+                Mascot(
+                    Modifier
+                        .size(26.dp, 16.dp)
+                        // Whole pixels only: a fractional shift resamples the pixel art and makes it shimmer.
+                        .graphicsLayer { translationX = (-40.dp.toPx() * (1 - peek.value)).roundToInt().toFloat() },
+                ) { tap.value }
+            },
+            end = {},
+        )
+    } else {
+        Column(Modifier.width(width).padding(bottom = 14.dp)) {
+            TopLine(g, "Claude", ClaudeOrange)
+            Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF2B1B15)), contentAlignment = Alignment.Center) {
+                    Mascot(Modifier.size(26.dp, 16.dp)) { 0f }
+                }
+                Spacer(Modifier.width(12.dp))
+                Message(c.title, c.text, Modifier.weight(1f))
+            }
+            if (c.actions.isNotEmpty()) {
+                Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    c.actions.forEachIndexed { i, action ->
+                        ActionButton(action.label, first = i == 0, Modifier.weight(1f)) {
+                            IslandState.dismiss()
+                            action.intent?.launch()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(label: String, first: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(if (first) ClaudeOrange else Color.White.copy(alpha = 0.14f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (first) Color(0xFF1F1410) else Color.White,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * A small pixel critter on a 13 x 8 grid. Every cell is a whole number of screen pixels, so no seams
+ * show between cells. The right arm jumps between two poses, like pixel art, as [tap] passes 0.5.
+ */
+@Composable
+private fun Mascot(modifier: Modifier, tap: () -> Float) {
+    Canvas(modifier) {
+        val u = floor(size.width / 13f).coerceAtLeast(1f)
+        val ox = floor((size.width - 13 * u) / 2)
+        val oy = floor((size.height - 8 * u) / 2)
+        fun cell(x: Int, y: Int, w: Int, h: Int, color: Color = ClaudeOrange) =
+            drawRect(color, Offset(ox + x * u, oy + y * u), Size(w * u, h * u))
+        val t = tap()
+        cell(2, 0, 8, 6)
+        cell(4, 1, 1, 2, Color.Black)
+        cell(7, 1, 1, 2, Color.Black)
+        cell(0, 3, 2, 1)
+        if (t >= 0.5f) cell(10, 2, 3, 1) else cell(10, 3, 2, 1)
+        for (x in intArrayOf(3, 5, 6, 8)) cell(x, 6, 1, 2)
+        if (t > 0f) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.55f * t),
+                radius = u * (1f + 2.2f * t),
+                center = Offset(ox + 13.5f * u, oy + 2.5f * u),
+                style = Stroke(width = u * 0.5f),
+            )
+        }
+    }
+}
+
+private val StillBars = floatArrayOf(0.45f, 1f, 0.7f, 0.85f)
+private val Levels = floatArrayOf(0.35f, 0.8f, 0.55f, 1f, 0.4f, 0.7f, 0.9f, 0.5f, 0.65f, 0.3f, 0.95f, 0.6f)
+
+/**
+ * Four bars. When [animate] is on they step about 7 times a second, which looks alive at a fraction of the
+ * cost of a smooth 120 Hz animation, and only the bars are redrawn. Off, they stand still.
+ */
+@Composable
+private fun Equalizer(color: Color, animate: Boolean) {
+    var frame by remember { mutableIntStateOf(0) }
+    if (animate) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(140)
+                frame++
+            }
+        }
+    }
+    Canvas(Modifier.size(18.dp, 14.dp)) {
+        val bar = size.width / 7
+        for (i in 0 until 4) {
+            val h = if (animate) Levels[(frame * 3 + i * 5) % Levels.size] else StillBars[i]
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(i * 2 * bar, size.height * (1 - h)),
+                size = Size(bar, size.height * h),
+                cornerRadius = CornerRadius(bar / 2),
+            )
+        }
+    }
 }
 
 @Composable
@@ -388,22 +558,6 @@ private fun AppIcon(icon: Bitmap?) {
     } else {
         Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_bell), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimary)
-        }
-    }
-}
-
-/** Still bars: a moving equaliser would redraw every frame and cost battery. */
-@Composable
-private fun Bars(color: Color) {
-    Canvas(Modifier.size(18.dp, 14.dp)) {
-        val bar = size.width / 7
-        floatArrayOf(0.45f, 1f, 0.7f, 0.85f).forEachIndexed { i, h ->
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(i * 2 * bar, size.height * (1 - h)),
-                size = Size(bar, size.height * h),
-                cornerRadius = CornerRadius(bar / 2),
-            )
         }
     }
 }

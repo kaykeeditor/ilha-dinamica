@@ -34,13 +34,20 @@ sealed interface IslandContent {
         val title: String,
         val text: String,
         val open: PendingIntent?,
+        val actions: List<IslandAction> = emptyList(),
     ) : IslandContent
 }
+
+/** A notification button, such as Approve or Deny, shown on the island. */
+data class IslandAction(val label: String, val intent: PendingIntent?)
 
 /** Shared between the two services and the settings screen; all of them run in one process. */
 object IslandState {
     val media = MutableStateFlow<IslandContent.Media?>(null)
     val flash = MutableStateFlow<IslandContent?>(null)
+
+    /** With Battery Saver on, the island drops its looping and decorative animations. */
+    val powerSave = MutableStateFlow(false)
 
     @Volatile
     var controls: MediaController.TransportControls? = null

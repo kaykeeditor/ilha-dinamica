@@ -8,10 +8,12 @@ Uma ilha dinâmica para o Galaxy S23 Ultra, no estilo One UI: uma pílula preta 
 
 ## O que ela mostra
 
-- **Música e vídeos**: capa do álbum à esquerda da câmera. Um toque abre os controles (anterior, tocar/pausar, próxima); tocar na capa abre o app.
-- **Notificações**: o app, o título e o texto por 4,5 segundos. Um toque abre a notificação. Com a tela bloqueada, mostra só o nome do app.
+- **Música e vídeos**: a ilha nasce da câmera para os dois lados com a capa e um equalizador. Nos primeiros segundos de cada música o nome aparece rolando; depois ela encolhe. Um toque abre os controles (anterior, tocar/pausar, próxima); tocar na capa abre o app.
+- **Notificações**: o app, o título e o texto por 4,5 segundos, com uma luz correndo pela borda da ilha. Um toque abre a notificação. Com a tela bloqueada, mostra só o nome do app.
 - **Carregamento**: o nível da bateria ao conectar o carregador.
-- **Claude**: quando o app do Claude avisa que uma sessão terminou ou precisa de você, o mascote espia pela borda da ilha, dá dois toquinhos nela e mostra a mensagem. Um toque abre a sessão. Funciona com as notificações do app do Claude ligadas.
+- **Claude**: quando o app do Claude avisa que uma sessão terminou ou pede aprovação, o mascote sai de dentro da borda da ilha, dá dois toquinhos nela e a mensagem se abre. Pedidos de aprovação trazem os botões (por exemplo Aprovar e Negar) na própria ilha, exceto com o celular bloqueado. Funciona com as notificações do app do Claude ligadas.
+
+Para a ilha substituir o pop-up da Samsung, desligue os pop-ups do sistema: Configurações › Notificações › Estilo de pop-up de notificação (ou, por app, em Configurações › Notificações › Notificações de apps › o app › desligue "Pop-up"). As notificações continuam na barra e na ilha.
 
 Cada um pode ser desligado no app. As cores seguem o papel de parede (Material You) e o texto usa a fonte do sistema, que no Galaxy é a da Samsung.
 
@@ -20,6 +22,8 @@ Cada um pode ser desligado no app. As cores seguem o papel de parede (Material Y
 - Nenhum serviço em primeiro plano e nenhuma notificação fixa: os dois serviços são mantidos pelo próprio Android.
 - Nada é atualizado em intervalos. A ilha só redesenha quando chega música, aviso ou carregador, e fica vazia (tamanho zero) no resto do tempo.
 - Some na horizontal, em jogos e vídeos.
+- O equalizador anda em passos de cerca de 7 quadros por segundo, em vez de animar a 120 Hz.
+- Com a **Economia de energia** ligada, o equalizador fica parado, o nome da música não rola, a luz da borda e o bounce somem e as transições ficam curtas.
 
 ## Instalar no celular
 

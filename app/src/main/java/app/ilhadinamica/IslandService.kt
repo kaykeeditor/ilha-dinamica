@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.BatteryManager
+import android.os.PowerManager
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -62,6 +63,12 @@ class IslandService : AccessibilityService() {
         }
     }
 
+    private val powerSave = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            IslandState.powerSave.value = getSystemService(PowerManager::class.java).isPowerSaveMode
+        }
+    }
+
     override fun onServiceConnected() {
         // A lifecycle cannot restart once destroyed, so each connection gets a fresh one.
         tearDown()
@@ -89,6 +96,10 @@ class IslandService : AccessibilityService() {
         place()
         wm.addView(compose, params)
         ContextCompat.registerReceiver(this, power, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        IslandState.powerSave.value = getSystemService(PowerManager::class.java).isPowerSaveMode
+        ContextCompat.registerReceiver(
+            this, powerSave, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         receiving = true
     }
 
@@ -142,6 +153,7 @@ class IslandService : AccessibilityService() {
         view = null
         if (receiving) {
             unregisterReceiver(power)
+            unregisterReceiver(powerSave)
             receiving = false
         }
         owner.stop()

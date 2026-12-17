@@ -21,6 +21,7 @@ class IslandListener : NotificationListenerService() {
     private val component by lazy { ComponentName(this, IslandListener::class.java) }
     private val appCache = HashMap<String, Pair<String, Bitmap?>>()
     private val alerted = HashSet<String>()
+    private val claudeSeen = HashMap<String, String>()
 
     private val callback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
@@ -83,32 +84,24 @@ class IslandListener : NotificationListenerService() {
         val n = sbn.notification
         val (app, icon) = appInfo(sbn.packageName)
         val claude = sbn.packageName == CLAUDE_PACKAGE || app == "Claude"
-        if (!Prefs.on(this, if (claude) Prefs.CLAUDE else Prefs.ALERTS)) return
-        if (sbn.packageName == packageName || sbn.isOngoing) return
+        if (sbn.packageName == packageName) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (claude) {
+            postClaude(sbn)
+            return
+        }
+        if (!Prefs.on(this, Prefs.ALERTS)) return
+        if (sbn.isOngoing) return
         if (n.category in quietCategories) return
         if (n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0 && sbn.key in alerted) return
 
         val ranking = Ranking()
         if (currentRanking.getRanking(sbn.key, ranking) && ranking.importance < NotificationManager.IMPORTANCE_DEFAULT) return
 
-        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: if (claude) "Claude" else return
+        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return
         val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         alerted += sbn.key
-
-        if (claude) {
-            IslandState.show(
-                IslandContent.Claude(
-                    title = if (locked) "Claude" else title,
-                    text = if (locked) "Tem novidade para você" else text,
-                    open = n.contentIntent,
-                ),
-                // The mascot's entrance and taps take about 1.5 s before the message opens.
-                millis = 8000,
-            )
-            return
-        }
 
         IslandState.show(
             IslandContent.Alert(
@@ -123,8 +116,46 @@ class IslandListener : NotificationListenerService() {
         )
     }
 
+    /**
+     * Claude's notifications skip the filters for ordinary apps: a request for approval can be ongoing
+     * or come in a category those filters drop. Only a repeat of the same text is skipped.
+     */
+    private fun postClaude(sbn: StatusBarNotification) {
+        if (!Prefs.on(this, Prefs.CLAUDE)) return
+        val n = sbn.notification
+        val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "Claude"
+        val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val seen = "$title\n$text"
+        if (claudeSeen[sbn.key] == seen) return
+        claudeSeen[sbn.key] = seen
+
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        // Buttons such as Approve and Deny act on the computer, so they never show on a locked phone.
+        val actions = if (locked) emptyList() else n.actions.orEmpty()
+            .filter { it.remoteInputs.isNullOrEmpty() && it.actionIntent != null && !it.title.isNullOrBlank() }
+            .take(2)
+            .map { IslandAction(it.title.toString(), it.actionIntent) }
+
+        IslandState.show(
+            IslandContent.Claude(
+                title = if (locked) "Claude" else title,
+                text = if (locked) "Tem novidade para você" else text,
+                open = n.contentIntent,
+                actions = actions,
+            ),
+            // Long enough to read and answer a request; a plain message goes sooner.
+            millis = if (actions.isEmpty()) 8000 else 25000,
+        )
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         alerted -= sbn.key
+        claudeSeen -= sbn.key
+        // An answered request disappears from the island too.
+        val shown = IslandState.flash.value
+        if (shown is IslandContent.Claude && shown.open != null && shown.open == sbn.notification.contentIntent) {
+            IslandState.dismiss()
+        }
     }
 
     private fun appInfo(pkg: String): Pair<String, Bitmap?> = appCache.getOrPut(pkg) {

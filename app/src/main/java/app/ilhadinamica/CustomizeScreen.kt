@@ -206,8 +206,8 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
             item {
                 Group(card) {
                     SwitchRow(
-                        "Capa no fundo da pílula",
-                        "A imagem do que está tocando (música, vídeo) atrás da capa e do equalizador",
+                        "Glass Pic na música",
+                        "A capa do que está tocando (música, vídeo) no fundo da pílula, com qualquer estilo",
                         style.coverBackground,
                     ) { change(style.copy(coverBackground = it)) }
                 }

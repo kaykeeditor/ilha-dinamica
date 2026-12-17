@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -443,7 +444,7 @@ private fun Pill(
         val coverAlpha by animateFloatAsState(if (showCover) 1f else 0f, tween(if (powerSave) 120 else 260), label = "cover")
         if (coverAlpha > 0f) {
             Box(Modifier.matchParentSize().graphicsLayer { alpha = coverAlpha }) {
-                CoverBackdrop((c as? IslandContent.Media)?.art ?: lastArt, powerSave)
+                CoverBackdrop((c as? IslandContent.Media)?.art ?: lastArt, powerSave, cameraY = g.compactHeight / 2)
             }
         }
         if (dot) {
@@ -548,6 +549,23 @@ private class DrawerRun {
     var job: Job? = null
 }
 
+/**
+ * A black vignette that deepens inward, toward the camera: darkest around the lens, so the cover melts
+ * into the camera ring, and lighter toward the ends of the island.
+ */
+private fun Modifier.cameraVignette(cameraY: Dp, edge: Float): Modifier = drawBehind {
+    drawRect(Color.Black.copy(alpha = edge))
+    drawRect(
+        Brush.radialGradient(
+            0f to Color.Black.copy(alpha = 0.9f),
+            0.45f to Color.Black.copy(alpha = 0.55f),
+            1f to Color.Transparent,
+            center = Offset(size.width / 2, cameraY.toPx()),
+            radius = size.width * 0.55f,
+        ),
+    )
+}
+
 private fun androidx.compose.ui.geometry.Rect.toAndroidRect() =
     android.graphics.Rect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
 
@@ -577,7 +595,7 @@ private fun MediaCompact(c: IslandContent.Media, g: Geometry, powerSave: Boolean
  * name stay readable. In Battery Saver it is only darkened, with no blur to compute.
  */
 @Composable
-private fun BoxScope.CoverBackdrop(art: Bitmap?, powerSave: Boolean) {
+private fun BoxScope.CoverBackdrop(art: Bitmap?, powerSave: Boolean, cameraY: Dp) {
     val cover = remember(art) { art?.asImageBitmap() } ?: return
     Image(
         cover,
@@ -587,7 +605,7 @@ private fun BoxScope.CoverBackdrop(art: Bitmap?, powerSave: Boolean) {
             .then(if (powerSave) Modifier else Modifier.blur(24.dp, BlurredEdgeTreatment.Rectangle)),
         contentScale = ContentScale.Crop,
     )
-    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = if (powerSave) 0.55f else 0.4f)))
+    Box(Modifier.matchParentSize().cameraVignette(cameraY, edge = if (powerSave) 0.5f else 0.35f))
 }
 
 /**
@@ -644,15 +662,8 @@ private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expand
     Box(
         Modifier
             .matchParentSize()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.55f))))
-            .background(
-                Brush.horizontalGradient(
-                    0f to Color.Black.copy(alpha = 0.45f),
-                    0.2f to Color.Transparent,
-                    0.8f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.45f),
-                ),
-            ),
+            .cameraVignette(g.compactHeight / 2, edge = 0.3f)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.45f)))),
     )
     Column(Modifier.width(width).padding(start = 20.dp, end = 20.dp, top = g.compactHeight + 6.dp, bottom = 12.dp)) {
         Row(

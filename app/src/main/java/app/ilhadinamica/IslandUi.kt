@@ -390,8 +390,9 @@ private fun Pill(
     val underFade = remember { Animatable(1f) }
     LaunchedEffect(under) {
         if (under) {
-            delay(260)
-            underFade.animateTo(0f, tween(220))
+            // Stays whole until the new card has dropped over it.
+            delay(320)
+            underFade.animateTo(0f, tween(200))
         }
     }
     val swipeX = remember(c) { Animatable(0f) }
@@ -602,12 +603,20 @@ private fun Modifier.drawerSize(style: IslandStyle, powerSave: Boolean, onStretc
                 }
                 val stretch = stretchSpec(style, powerSave)
                 val drop = dropSpec(style, powerSave)
+                // The second move starts once the first is nearly there, not after its spring fully settles,
+                // so a bouncy stretch doesn't leave the island hanging as a thin bar.
+                suspend fun nearly(a: Animatable<Float, AnimationVector1D>, job: Job, to: Float) {
+                    val from = a.value
+                    while (job.isActive && abs(a.value - to) > maxOf(abs(to - from) * 0.06f, 2f)) withFrameNanos { }
+                }
                 if (next.height < height.value) {
-                    height.animateTo(next.height.toFloat(), drop)
+                    val rise = launch { height.animateTo(next.height.toFloat(), drop) }
+                    nearly(height, rise, next.height.toFloat())
                     width.animateTo(next.width.toFloat(), stretch)
                     onStretched()
                 } else {
-                    width.animateTo(next.width.toFloat(), stretch)
+                    val spread = launch { width.animateTo(next.width.toFloat(), stretch) }
+                    nearly(width, spread, next.width.toFloat())
                     onStretched()
                     height.animateTo(next.height.toFloat(), drop)
                 }

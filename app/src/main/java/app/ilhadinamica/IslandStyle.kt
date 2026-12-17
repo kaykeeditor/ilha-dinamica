@@ -8,8 +8,6 @@ enum class IslandLook(val label: String) {
     CLASSIC("Clássico"),
     GLASS("Transparente"),
     ONE_UI("One UI"),
-    /** Glass with the cover of what's playing as the music pill's background. */
-    GLASS_PIC("Glass Pic"),
 }
 
 /** How the island looks and moves. Saved on the phone and applied live to the island and the preview. */
@@ -38,7 +36,7 @@ data class IslandStyle(
     val base: Color
         get() = when (look) {
             IslandLook.CLASSIC -> Color.Black
-            IslandLook.GLASS, IslandLook.GLASS_PIC -> Color(0xFF101014)
+            IslandLook.GLASS -> Color(0xFF101014)
             IslandLook.ONE_UI -> Color(0xFF2A2A2D)
         }
 
@@ -48,14 +46,13 @@ data class IslandStyle(
     val seeThrough: Boolean get() = opacity < 0.6f
 
     /**
-     * Picks a look and its matching background, outline, corners and cover setting, keeping the other
-     * choices. The cover switch can still be changed afterwards, for example to add the cover to One UI.
+     * Picks a look and its matching background, outline and corners, keeping the other choices. Glass Pic
+     * (the cover behind the music pill) is its own switch and works with any look.
      */
     fun withLook(next: IslandLook): IslandStyle = when (next) {
-        IslandLook.CLASSIC -> copy(look = next, opacity = 1f, outline = false, corner = 28f, coverBackground = false)
-        IslandLook.GLASS -> copy(look = next, opacity = 0.45f, outline = true, corner = 28f, coverBackground = false)
-        IslandLook.ONE_UI -> copy(look = next, opacity = 0.92f, outline = true, corner = 32f, coverBackground = false)
-        IslandLook.GLASS_PIC -> copy(look = next, opacity = 0.55f, outline = true, corner = 28f, coverBackground = true)
+        IslandLook.CLASSIC -> copy(look = next, opacity = 1f, outline = false, corner = 28f)
+        IslandLook.GLASS -> copy(look = next, opacity = 0.45f, outline = true, corner = 28f)
+        IslandLook.ONE_UI -> copy(look = next, opacity = 0.92f, outline = true, corner = 32f)
     }
 
     fun save(context: Context) {
@@ -86,7 +83,9 @@ data class IslandStyle(
             val p = prefs(context)
             val d = IslandStyle()
             return IslandStyle(
-                look = runCatching { IslandLook.valueOf(p.getString("look", d.look.name)!!) }.getOrDefault(d.look),
+                // Glass Pic used to be a look; it is now the cover switch on top of the glass look.
+                look = p.getString("look", d.look.name).let { if (it == "GLASS_PIC") "GLASS" else it }
+                    .let { runCatching { IslandLook.valueOf(it!!) }.getOrDefault(d.look) },
                 opacity = p.getFloat("opacity", d.opacity),
                 outline = p.getBoolean("outline", d.outline),
                 glow = p.getBoolean("glow", d.glow),

@@ -62,6 +62,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -225,6 +228,27 @@ fun IslandStage(
         val visibility = remember { MutableTransitionState(false) }
         visibility.targetState = current != null
 
+        // A notification arriving over another one opens as a new island from the dot, quicker, on top of
+        // the old card, which stays underneath for a moment and then fades.
+        val stack = remember { IslandStack() }
+        val scope = rememberCoroutineScope()
+        val topId = remember(current) {
+            val old = stack.top
+            if (current != null && old != null && current.isCard && old.isCard && current != old) {
+                val underId = stack.topId
+                stack.under.add(underId to old)
+                stack.topId++
+                stack.quick.add(stack.topId)
+                scope.launch {
+                    delay(UNDER_MS)
+                    stack.under.removeAll { it.first == underId }
+                }
+            }
+            // Cleared when the island closes, so the next notification opens normally.
+            stack.top = current
+            stack.topId
+        }
+
         Box(Modifier.size(g.maxWidth, g.windowHeight), contentAlignment = Alignment.TopCenter) {
             // The pill does its own growing and shrinking; this only fades the last dot into the camera.
             AnimatedVisibility(
@@ -233,21 +257,51 @@ fun IslandStage(
                 // Waits for the drawer to fold back into the dot before the dot fades into the camera.
                 exit = fadeOut(tween(120, delayMillis = if (powerSave) 480 else 560)),
             ) {
-                shown?.let {
-                    Pill(
-                        it, g, g.maxWidth, big, introNow, powerSave,
-                        closing = !visibility.targetState,
-                        expanded = expanded,
-                        claudeOpen = claudeOpen,
-                        onPullDown = onPullDown,
-                        onBounds = onBounds,
-                        onDismiss = onDismiss,
-                    )
+                Box(contentAlignment = Alignment.TopCenter) {
+                    // One loop with stable keys, so the old card keeps its state when it moves underneath.
+                    val layers = stack.under.toList() + listOfNotNull(shown?.let { topId to it })
+                    layers.forEach { (id, layer) ->
+                        key(id) {
+                            val top = id == topId
+                            val stayOpen = remember { mutableStateOf(true) }
+                            Pill(
+                                layer, g, g.maxWidth,
+                                big = if (top) big else true,
+                                intro = top && introNow,
+                                powerSave = powerSave,
+                                closing = top && !visibility.targetState,
+                                expanded = expanded,
+                                claudeOpen = if (top) claudeOpen else stayOpen,
+                                onPullDown = onPullDown,
+                                onBounds = onBounds,
+                                onDismiss = onDismiss,
+                                quick = id in stack.quick,
+                                under = !top,
+                            )
+                        }
+                    }
                 }
             }
         }
       }
     }
+}
+
+/** How long an old card stays under a new one before it is dropped. */
+private const val UNDER_MS = 700L
+
+/** A new notification over a card opens this much faster than the first one. */
+private const val QUICK = 1.7f
+
+private val IslandContent.isCard: Boolean
+    get() = this is IslandContent.Alert || this is IslandContent.Claude
+
+/** The cards on screen: the live one on top and, briefly, the ones it just covered. Not state on purpose. */
+private class IslandStack {
+    var top: IslandContent? = null
+    var topId = 0
+    val under = mutableStateListOf<Pair<Int, IslandContent>>()
+    val quick = mutableSetOf<Int>()
 }
 
 private fun Modifier.pullDown(onPullDown: () -> Unit) = pointerInput(onPullDown) {
@@ -327,7 +381,19 @@ private fun Pill(
     onPullDown: () -> Unit,
     onBounds: (android.graphics.Rect?) -> Unit,
     onDismiss: () -> Unit,
+    /** Opened over another card: the same animation, faster. */
+    quick: Boolean = false,
+    /** Covered by a newer card: no touch, and it fades away. */
+    under: Boolean = false,
 ) {
+    val isUnder by rememberUpdatedState(under)
+    val underFade = remember { Animatable(1f) }
+    LaunchedEffect(under) {
+        if (under) {
+            delay(260)
+            underFade.animateTo(0f, tween(220))
+        }
+    }
     val swipeX = remember(c) { Animatable(0f) }
     val swipeY = remember(c) { Animatable(0f) }
     var grown by remember { mutableStateOf(false) }
@@ -337,19 +403,21 @@ private fun Pill(
     }
     val dot = !grown || closing
     val contentAlpha = remember { Animatable(0f) }
-    LaunchedEffect(dot) {
+    // Set by the drawer once the pill has stretched to its width, just as it starts to drop.
+    var stretched by remember { mutableStateOf(false) }
+    LaunchedEffect(dot, stretched) {
         if (dot) {
             contentAlpha.animateTo(0f, tween(90))
         } else {
-            // Text waits until the pill has stretched out and is dropping, so it never shows in the thin bar.
-            delay(if (powerSave) 260 else 320)
+            // Text waits for the stretch, so it never shows inside the thin bar; the delay is only a fallback.
+            if (!stretched) delay(700)
             contentAlpha.animateTo(1f, tween(160))
         }
     }
     LaunchedEffect(closing) { if (closing) onBounds(null) }
-    DisposableEffect(Unit) { onDispose { onBounds(null) } }
+    DisposableEffect(Unit) { onDispose { if (!isUnder) onBounds(null) } }
 
-    val style = LocalIslandStyle.current
+    val style = LocalIslandStyle.current.let { if (quick) it.copy(speed = it.speed * QUICK) else it }
     val corner by animateDpAsState(if (big && !dot) style.corner.dp else g.compactHeight / 2, label = "corner")
 
     // Edge lighting: a light runs round the island's border when a notification arrives.
@@ -376,9 +444,9 @@ private fun Pill(
                 translationX = swipeX.value
                 translationY = swipeY.value
                 val gone = maxOf(abs(swipeX.value) / size.width.coerceAtLeast(1f), -swipeY.value / size.height.coerceAtLeast(1f))
-                alpha = (1f - gone).coerceIn(0f, 1f)
+                alpha = (1f - gone).coerceIn(0f, 1f) * underFade.value
             }
-            .onGloballyPositioned { if (!closing) onBounds(it.boundsInRoot().toAndroidRect()) }
+            .onGloballyPositioned { if (!closing && !under) onBounds(it.boundsInRoot().toAndroidRect()) }
             // Clip, background and touch sit outside the drawer, so they follow its animated size; inside it
             // they would take the content's full size and the island would pop in at once.
             .clip(RoundedCornerShape(corner))
@@ -439,7 +507,7 @@ private fun Pill(
                     }
                 }
             }
-            .drawerSize(style, powerSave),
+            .drawerSize(style, powerSave, onStretched = { stretched = true }),
     ) {
         // The cover sits behind the whole island, not just the music content, so while the island shrinks
         // from a notification into the music pill the picture follows its size on every frame.
@@ -502,7 +570,7 @@ private fun Pill(
  * shrinking, it rises first and then pulls in from both sides. The content stays centred, so the island
  * always opens evenly to both sides of the camera.
  */
-private fun Modifier.drawerSize(style: IslandStyle, powerSave: Boolean): Modifier = composed {
+private fun Modifier.drawerSize(style: IslandStyle, powerSave: Boolean, onStretched: () -> Unit): Modifier = composed {
     val scope = rememberCoroutineScope()
     val width = remember { Animatable(0f) }
     val height = remember { Animatable(0f) }
@@ -537,8 +605,10 @@ private fun Modifier.drawerSize(style: IslandStyle, powerSave: Boolean): Modifie
                 if (next.height < height.value) {
                     height.animateTo(next.height.toFloat(), drop)
                     width.animateTo(next.width.toFloat(), stretch)
+                    onStretched()
                 } else {
                     width.animateTo(next.width.toFloat(), stretch)
+                    onStretched()
                     height.animateTo(next.height.toFloat(), drop)
                 }
             }

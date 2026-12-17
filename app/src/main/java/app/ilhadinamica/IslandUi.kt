@@ -4,6 +4,11 @@ import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -74,8 +79,11 @@ private val Charge = Color(0xFF4CD964)
 private val ClaudeOrange = Color(0xFFD97757)
 private val Soft = Color.White.copy(alpha = 0.62f)
 
+/** Room below the camera for the largest card (player controls), so the window never grows mid-animation. */
+private val BigExtra = 150.dp
+
 @Composable
-fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>) {
+fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> Unit) {
     MaterialTheme(colorScheme = dynamicDarkColorScheme(LocalContext.current)) {
         val media by IslandState.media.collectAsState()
         val flash by IslandState.flash.collectAsState()
@@ -91,33 +99,76 @@ fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>) {
         // Keeps the last content on screen while the island shrinks away.
         var last by remember { mutableStateOf(current) }
         if (current != null) SideEffect { last = current }
+        val shown = current ?: last
 
-        Box {
+        val claudeOpen = remember(shown) { mutableStateOf(false) }
+        // A repeated Claude message equals the last one, so reset here or it would skip the mascot.
+        LaunchedEffect(current == null) { if (current == null) claudeOpen.value = false }
+        val big = shown is IslandContent.Alert ||
+            (shown is IslandContent.Media && expanded.value) ||
+            (shown is IslandContent.Claude && claudeOpen.value)
+
+        // The window takes its final size at once and keeps it until the island has finished shrinking.
+        // Resizing it on every animation frame made the island jump.
+        var tall by remember { mutableStateOf(false) }
+        LaunchedEffect(big) {
+            if (big) tall = true else { delay(700); tall = false }
+        }
+        val visibility = remember { MutableTransitionState(false) }
+        visibility.targetState = current != null
+        val active = visibility.currentState || visibility.targetState
+        val width = minOf(g.maxWidth, 384.dp)
+        val height = if (big || tall) g.compactHeight + BigExtra else g.compactHeight
+
+        Box(Modifier.size(if (active) width else 0.dp, if (active) height else 0.dp), contentAlignment = Alignment.TopCenter) {
+            // The see-through part of the window: a tap folds the island, a swipe down still opens the notification shade.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .pullDown(onPullDown)
+                    .clickable(interactionSource = null, indication = null) { expanded.value = false },
+            )
             AnimatedVisibility(
-                visible = current != null,
+                visibleState = visibility,
                 enter = scaleIn(initialScale = 0.4f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeIn(),
                 exit = scaleOut(targetScale = 0.4f, transformOrigin = TransformOrigin(0.5f, 0f)) + fadeOut(),
             ) {
-                (current ?: last)?.let { Pill(it, g, expanded) }
+                shown?.let { Pill(it, g, width, big, expanded, claudeOpen, onPullDown) }
             }
         }
     }
 }
 
+private fun Modifier.pullDown(onPullDown: () -> Unit) = pointerInput(onPullDown) {
+    var pulled = 0f
+    detectVerticalDragGestures(onDragStart = { pulled = 0f }) { change, amount ->
+        pulled += amount
+        if (pulled > 24.dp.toPx()) {
+            change.consume()
+            pulled = Float.NEGATIVE_INFINITY
+            onPullDown()
+        }
+    }
+}
+
 @Composable
-private fun Pill(c: IslandContent, g: Geometry, expanded: MutableState<Boolean>) {
-    val claudeOpen = remember(c) { mutableStateOf(false) }
-    val big = c is IslandContent.Alert ||
-        (c is IslandContent.Media && expanded.value) ||
-        (c is IslandContent.Claude && claudeOpen.value)
+private fun Pill(
+    c: IslandContent,
+    g: Geometry,
+    width: Dp,
+    big: Boolean,
+    expanded: MutableState<Boolean>,
+    claudeOpen: MutableState<Boolean>,
+    onPullDown: () -> Unit,
+) {
     val corner by animateDpAsState(if (big) 32.dp else g.compactHeight / 2, label = "corner")
-    val width = minOf(g.maxWidth, 384.dp)
 
     Box(
         Modifier
-            .animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
+            .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
             .clip(RoundedCornerShape(corner))
             .background(Color.Black)
+            .pullDown(onPullDown)
             .clickable(interactionSource = null, indication = null) {
                 when (c) {
                     is IslandContent.Media -> expanded.value = !expanded.value
@@ -152,7 +203,7 @@ private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: Mu
     val peek = remember(c) { Animatable(0f) }
     val tap = remember(c) { Animatable(0f) }
     LaunchedEffect(c) {
-        peek.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 320f))
+        peek.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 320f))
         delay(120)
         repeat(2) {
             tap.animateTo(1f, tween(90))
@@ -170,7 +221,8 @@ private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: Mu
                 Mascot(
                     Modifier
                         .size(26.dp, 16.dp)
-                        .graphicsLayer { translationX = -40.dp.toPx() * (1 - peek.value) },
+                        // Whole pixels only: a fractional shift resamples the pixel art and makes it shimmer.
+                        .graphicsLayer { translationX = (-40.dp.toPx() * (1 - peek.value)).roundToInt().toFloat() },
                 ) { tap.value }
             },
             end = { Text("Claude", color = ClaudeOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
@@ -198,25 +250,30 @@ private fun ClaudeCall(c: IslandContent.Claude, g: Geometry, width: Dp, open: Mu
     }
 }
 
-/** A small pixel critter on a 13 x 8 grid. Its right arm reaches out and back as [tap] goes 0 → 1 → 0. */
+/**
+ * A small pixel critter on a 13 x 8 grid. Every cell is a whole number of screen pixels, so no seams
+ * show between cells. The right arm jumps between two poses, like pixel art, as [tap] passes 0.5.
+ */
 @Composable
 private fun Mascot(modifier: Modifier, tap: () -> Float) {
     Canvas(modifier) {
-        val u = size.width / 13f
-        fun cell(x: Float, y: Float, w: Float, h: Float, color: Color = ClaudeOrange) =
-            drawRect(color, Offset(x * u, y * u), Size(w * u, h * u))
+        val u = floor(size.width / 13f).coerceAtLeast(1f)
+        val ox = floor((size.width - 13 * u) / 2)
+        val oy = floor((size.height - 8 * u) / 2)
+        fun cell(x: Int, y: Int, w: Int, h: Int, color: Color = ClaudeOrange) =
+            drawRect(color, Offset(ox + x * u, oy + y * u), Size(w * u, h * u))
         val t = tap()
-        cell(2f, 0f, 8f, 6f)
-        cell(4f, 1.5f, 1f, 2f, Color.Black)
-        cell(7f, 1.5f, 1f, 2f, Color.Black)
-        cell(0f, 3f, 2f, 1f)
-        cell(10f, 3f - t, 2f + t, 1f)
-        for (x in floatArrayOf(3f, 5f, 6f, 8f)) cell(x, 6f, 1f, 2f)
+        cell(2, 0, 8, 6)
+        cell(4, 1, 1, 2, Color.Black)
+        cell(7, 1, 1, 2, Color.Black)
+        cell(0, 3, 2, 1)
+        if (t >= 0.5f) cell(10, 2, 3, 1) else cell(10, 3, 2, 1)
+        for (x in intArrayOf(3, 5, 6, 8)) cell(x, 6, 1, 2)
         if (t > 0f) {
             drawCircle(
                 color = Color.White.copy(alpha = 0.55f * t),
                 radius = u * (1f + 2.2f * t),
-                center = Offset((12.6f + t) * u, (3.5f - t) * u),
+                center = Offset(ox + 13.5f * u, oy + 2.5f * u),
                 style = Stroke(width = u * 0.5f),
             )
         }

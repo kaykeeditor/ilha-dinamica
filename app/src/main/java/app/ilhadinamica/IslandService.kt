@@ -72,7 +72,9 @@ class IslandService : AccessibilityService() {
         val compose = ComposeView(this).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
-            setContent { IslandRoot(geometry.value, expanded) }
+            setContent {
+                IslandRoot(geometry.value, expanded) { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }
+            }
             // A tap anywhere else on the screen folds the island back.
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_OUTSIDE) {

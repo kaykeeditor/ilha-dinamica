@@ -230,7 +230,8 @@ fun IslandStage(
             AnimatedVisibility(
                 visibleState = visibility,
                 enter = fadeIn(tween(60)),
-                exit = fadeOut(tween(140, delayMillis = if (powerSave) 120 else 260)),
+                // Waits for the drawer to fold back into the dot before the dot fades into the camera.
+                exit = fadeOut(tween(120, delayMillis = if (powerSave) 380 else 460)),
             ) {
                 shown?.let {
                     Pill(
@@ -377,12 +378,14 @@ private fun Pill(
                 alpha = (1f - gone).coerceIn(0f, 1f)
             }
             .onGloballyPositioned { if (!closing) onBounds(it.boundsInRoot().toAndroidRect()) }
-            .drawerSize(style, powerSave)
+            // Clip, background and touch sit outside the drawer, so they follow its animated size; inside it
+            // they would take the content's full size and the island would pop in at once.
             .clip(RoundedCornerShape(corner))
             .background(style.background)
             .drawWithContent {
                 drawContent()
-                if (style.outline) {
+                // No rim on the dot: it would linger as a ring round the camera while it fades.
+                if (style.outline && !dot) {
                     val line = 1.dp.toPx()
                     drawRoundRect(
                         color = Color.White.copy(alpha = 0.16f),
@@ -434,7 +437,8 @@ private fun Pill(
                         c.open?.launch()
                     }
                 }
-            },
+            }
+            .drawerSize(style, powerSave),
     ) {
         // The cover sits behind the whole island, not just the music content, so while the island shrinks
         // from a notification into the music pill the picture follows its size on every frame.

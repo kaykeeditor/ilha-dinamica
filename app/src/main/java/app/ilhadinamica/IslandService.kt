@@ -9,9 +9,12 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.mutableStateOf
@@ -26,33 +29,41 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Draws the island. An accessibility overlay sits above the status bar, where the camera is,
- * and still takes taps there. It reads no screen content.
+ * Draws the island in two accessibility overlays, which sit above the status bar where the camera is.
+ * It reads no screen content.
+ *
+ * The drawing window has a fixed size and never takes touches: resizing a window while it animates
+ * made the island slide in from the side. A second, invisible window covers only the island and hands
+ * its touches to the drawing, so everywhere else the screen works as usual.
  */
 class IslandService : AccessibilityService() {
 
     private var windowManager: WindowManager? = null
     private var view: ComposeView? = null
+    private var touch: View? = null
     private var owner = OverlayOwner()
     private val expanded = mutableStateOf(false)
     private val geometry = mutableStateOf(Geometry())
     private var receiving = false
 
-    private val params = WindowManager.LayoutParams(
-        WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+    private val main = Handler(Looper.getMainLooper())
+    private var pendingBounds: Rect? = null
+    private var touchBounds: Rect? = null
+
+    private val drawParams = overlayParams(
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+    )
+    private val touchParams = overlayParams(
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-        PixelFormat.TRANSLUCENT,
     ).apply {
-        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        width = 1
+        height = 1
     }
 
     private val power = object : BroadcastReceiver() {
@@ -69,6 +80,33 @@ class IslandService : AccessibilityService() {
         }
     }
 
+    /** Moves the touch window onto the island. Waits for the island to stop moving, so it isn't resized every frame. */
+    private val applyBounds = Runnable {
+        val wm = windowManager ?: return@Runnable
+        val t = touch ?: return@Runnable
+        val b = pendingBounds
+        touchBounds = b
+        if (b == null || b.isEmpty) {
+            touchParams.flags = touchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            touchParams.width = 1
+            touchParams.height = 1
+        } else {
+            touchParams.flags = touchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            touchParams.x = drawParams.x + b.left
+            touchParams.y = drawParams.y + b.top
+            touchParams.width = b.width()
+            touchParams.height = b.height()
+        }
+        runCatching { wm.updateViewLayout(t, touchParams) }
+    }
+
+    private fun onIslandBounds(bounds: Rect?) {
+        if (bounds == pendingBounds) return
+        pendingBounds = bounds
+        main.removeCallbacks(applyBounds)
+        main.postDelayed(applyBounds, if (bounds == null) 0 else 60)
+    }
+
     override fun onServiceConnected() {
         // A lifecycle cannot restart once destroyed, so each connection gets a fresh one.
         tearDown()
@@ -80,21 +118,34 @@ class IslandService : AccessibilityService() {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
-                IslandRoot(geometry.value, expanded) { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }
+                IslandRoot(
+                    g = geometry.value,
+                    expanded = expanded,
+                    onPullDown = { performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) },
+                    onBounds = ::onIslandBounds,
+                )
             }
-            // A tap anywhere else on the screen folds the island back.
+        }
+        val catcher = View(this).apply {
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_OUTSIDE) {
+                    // A tap anywhere else on the screen folds the island back.
                     expanded.value = false
-                    true
-                } else {
-                    false
+                    return@setOnTouchListener true
                 }
+                val b = touchBounds ?: return@setOnTouchListener false
+                val copy = MotionEvent.obtain(event)
+                copy.offsetLocation(b.left.toFloat(), b.top.toFloat())
+                compose.dispatchTouchEvent(copy)
+                copy.recycle()
+                true
             }
         }
         view = compose
+        touch = catcher
         place()
-        wm.addView(compose, params)
+        wm.addView(compose, drawParams)
+        wm.addView(catcher, touchParams)
         ContextCompat.registerReceiver(this, power, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED)
         IslandState.powerSave.value = getSystemService(PowerManager::class.java).isPowerSaveMode
         ContextCompat.registerReceiver(
@@ -106,10 +157,11 @@ class IslandService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         place()
-        view?.let { windowManager?.updateViewLayout(it, params) }
+        view?.let { windowManager?.updateViewLayout(it, drawParams) }
+        main.post(applyBounds)
     }
 
-    /** Centres the island on the front camera's cutout. */
+    /** Centres the drawing window on the front camera's cutout. */
     private fun place() {
         val wm = windowManager ?: return
         val metrics = wm.currentWindowMetrics
@@ -121,16 +173,21 @@ class IslandService : AccessibilityService() {
 
         val centerX = camera?.exactCenterX() ?: (bounds.width() / 2f)
         val centerY = camera?.exactCenterY() ?: (20 * density)
-        val height = (2 * centerY / density - 4).coerceIn(26f, 36f)
+        val compact = (2 * centerY / density - 4).coerceIn(26f, 36f)
+        val windowWidth = min(bounds.width() / density - 24, 384f)
+        val windowHeight = compact + ISLAND_ROOM_BELOW
 
-        params.x = (centerX - bounds.width() / 2f).roundToInt()
-        params.y = (centerY - height * density / 2).roundToInt().coerceAtLeast(0)
+        drawParams.width = (windowWidth * density).roundToInt()
+        drawParams.height = (windowHeight * density).roundToInt()
+        drawParams.x = (centerX - drawParams.width / 2f).roundToInt()
+        drawParams.y = (centerY - compact * density / 2).roundToInt().coerceAtLeast(0)
         geometry.value = Geometry(
             // In landscape the camera is at the side and the space belongs to games and video.
             visible = bounds.height() > bounds.width(),
-            compactHeight = height.dp,
+            compactHeight = compact.dp,
             cameraGap = ((camera?.width() ?: 0) / density + 16).dp,
-            maxWidth = (bounds.width() / density - 24).dp,
+            maxWidth = windowWidth.dp,
+            windowHeight = windowHeight.dp,
         )
     }
 
@@ -149,14 +206,35 @@ class IslandService : AccessibilityService() {
     }
 
     private fun tearDown() {
+        main.removeCallbacks(applyBounds)
         view?.let { runCatching { windowManager?.removeViewImmediate(it) } }
+        touch?.let { runCatching { windowManager?.removeViewImmediate(it) } }
         view = null
+        touch = null
+        touchBounds = null
+        pendingBounds = null
         if (receiving) {
             unregisterReceiver(power)
             unregisterReceiver(powerSave)
             receiving = false
         }
         owner.stop()
+    }
+
+    private companion object {
+        /** Room below the camera for the largest card (the player), in dp. */
+        const val ISLAND_ROOM_BELOW = 150f
+
+        fun overlayParams(flags: Int) = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
     }
 }
 

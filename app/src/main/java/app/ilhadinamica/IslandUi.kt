@@ -11,10 +11,8 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -39,7 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -62,8 +62,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,7 +85,9 @@ data class Geometry(
     val visible: Boolean = true,
     val compactHeight: Dp = 32.dp,
     val cameraGap: Dp = 28.dp,
+    /** The drawing window's fixed size; the island is drawn inside it, centred on the camera. */
     val maxWidth: Dp = 380.dp,
+    val windowHeight: Dp = 182.dp,
 )
 
 private val Charge = Color(0xFF4CD964)
@@ -92,21 +95,30 @@ private val ClaudeOrange = Color(0xFFD97757)
 private val ClaudeLight = Color(0xFFF6C9AE)
 private val Soft = Color.White.copy(alpha = 0.62f)
 
-/** Room below the camera for the largest card, so the window never grows mid-animation. */
-private val BigExtra = 150.dp
-
 /** Each side of the camera in the small pill: just the cover art or an icon, so the status bar stays visible. */
 private val Side = 40.dp
 
 /** How long a new song's name shows before the island shrinks back to cover and equaliser. */
 private const val INTRO_MS = 3500L
 
+/** A song's name drops down only after the island has stretched out to the sides. */
+private const val INTRO_DELAY_MS = 450L
+
 /** A bounce where there's battery to spare, a short plain move in Battery Saver. */
 private fun <T> bouncy(powerSave: Boolean, threshold: T): FiniteAnimationSpec<T> =
     if (powerSave) tween(180) else spring(dampingRatio = 0.6f, stiffness = 420f, visibilityThreshold = threshold)
 
+/**
+ * The island, drawn in a window of fixed size. [onBounds] reports where the island is, in the window's
+ * pixels, so the service can put its touch window there; null when nothing can be tapped.
+ */
 @Composable
-fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> Unit) {
+fun IslandRoot(
+    g: Geometry,
+    expanded: MutableState<Boolean>,
+    onPullDown: () -> Unit,
+    onBounds: (android.graphics.Rect?) -> Unit,
+) {
     MaterialTheme(colorScheme = dynamicDarkColorScheme(LocalContext.current)) {
         val media by IslandState.media.collectAsState()
         val flash by IslandState.flash.collectAsState()
@@ -137,9 +149,9 @@ fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> U
         val track = playing?.takeIf { it.playing }?.let { it.title + "\n" + it.artist }
         var intro by remember { mutableStateOf(false) }
         LaunchedEffect(track) {
-            if (track == null) {
-                intro = false
-            } else {
+            intro = false
+            if (track != null) {
+                delay(INTRO_DELAY_MS)
                 intro = true
                 delay(INTRO_MS)
                 intro = false
@@ -151,34 +163,26 @@ fun IslandRoot(g: Geometry, expanded: MutableState<Boolean>, onPullDown: () -> U
             (shown is IslandContent.Media && (expanded.value || introNow)) ||
             (shown is IslandContent.Claude && claudeOpen.value)
 
-        // The window takes its final size at once and keeps it until the island has finished shrinking.
-        // Resizing it on every animation frame made the island jump.
-        var tall by remember { mutableStateOf(false) }
-        LaunchedEffect(big) {
-            if (big) tall = true else { delay(700); tall = false }
-        }
         val visibility = remember { MutableTransitionState(false) }
         visibility.targetState = current != null
-        val active = visibility.currentState || visibility.targetState
-        val width = minOf(g.maxWidth, 384.dp)
-        val height = if (big || tall) g.compactHeight + BigExtra else g.compactHeight
 
-        // The island grows out of the camera to both sides at once, and goes back into it.
-        val density = LocalDensity.current
-        val camera = with(density) { IntSize((g.cameraGap - 10.dp).roundToPx().coerceAtLeast(1), g.compactHeight.roundToPx()) }
-        val enter = expandIn(bouncy(powerSave, IntSize.VisibilityThreshold), Alignment.TopCenter) { camera } + fadeIn(tween(90))
-        val exit = shrinkOut(tween(220), Alignment.TopCenter) { camera } + fadeOut(tween(160, delayMillis = 60))
-
-        Box(Modifier.size(if (active) width else 0.dp, if (active) height else 0.dp), contentAlignment = Alignment.TopCenter) {
-            // The see-through part of the window: a tap folds the island, a swipe down still opens the notification shade.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .pullDown(onPullDown)
-                    .clickable(interactionSource = null, indication = null) { expanded.value = false },
-            )
-            AnimatedVisibility(visibleState = visibility, enter = enter, exit = exit) {
-                shown?.let { Pill(it, g, width, big, introNow, powerSave, expanded, claudeOpen, onPullDown) }
+        Box(Modifier.size(g.maxWidth, g.windowHeight), contentAlignment = Alignment.TopCenter) {
+            // The pill does its own growing and shrinking; this only fades the last dot into the camera.
+            AnimatedVisibility(
+                visibleState = visibility,
+                enter = fadeIn(tween(60)),
+                exit = fadeOut(tween(140, delayMillis = if (powerSave) 120 else 260)),
+            ) {
+                shown?.let {
+                    Pill(
+                        it, g, g.maxWidth, big, introNow, powerSave,
+                        closing = !visibility.targetState,
+                        expanded = expanded,
+                        claudeOpen = claudeOpen,
+                        onPullDown = onPullDown,
+                        onBounds = onBounds,
+                    )
+                }
             }
         }
     }
@@ -196,6 +200,10 @@ private fun Modifier.pullDown(onPullDown: () -> Unit) = pointerInput(onPullDown)
     }
 }
 
+/**
+ * Opens as a dot the size of the camera ring, stretches out to both sides as a rounded pill, and only then
+ * shows its content. Closing runs the other way: the content fades, the pill pulls back into the dot.
+ */
 @Composable
 private fun Pill(
     c: IslandContent,
@@ -204,11 +212,31 @@ private fun Pill(
     big: Boolean,
     intro: Boolean,
     powerSave: Boolean,
+    closing: Boolean,
     expanded: MutableState<Boolean>,
     claudeOpen: MutableState<Boolean>,
     onPullDown: () -> Unit,
+    onBounds: (android.graphics.Rect?) -> Unit,
 ) {
-    val corner by animateDpAsState(if (big) 28.dp else g.compactHeight / 2, label = "corner")
+    var grown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        grown = true
+    }
+    val dot = !grown || closing
+    val contentAlpha = remember { Animatable(0f) }
+    LaunchedEffect(dot) {
+        if (dot) {
+            contentAlpha.animateTo(0f, tween(90))
+        } else {
+            if (!powerSave) delay(120)
+            contentAlpha.animateTo(1f, tween(160))
+        }
+    }
+    LaunchedEffect(closing) { if (closing) onBounds(null) }
+    DisposableEffect(Unit) { onDispose { onBounds(null) } }
+
+    val corner by animateDpAsState(if (big && !dot) 28.dp else g.compactHeight / 2, label = "corner")
 
     // Edge lighting: a light runs round the island's border when a notification arrives.
     val glow = remember(c) { Animatable(if (!powerSave && (c is IslandContent.Alert || c is IslandContent.Claude)) 1f else 0f) }
@@ -228,6 +256,7 @@ private fun Pill(
 
     Box(
         Modifier
+            .onGloballyPositioned { if (!closing) onBounds(it.boundsInRoot().toAndroidRect()) }
             .animateContentSize(bouncy(powerSave, IntSize.VisibilityThreshold))
             .clip(RoundedCornerShape(corner))
             .background(Color.Black)
@@ -266,18 +295,27 @@ private fun Pill(
                 }
             },
     ) {
-        when (c) {
-            is IslandContent.Media -> when {
-                expanded.value -> MediaExpanded(c, g, width, expanded)
-                intro -> MediaIntro(c, g, width, powerSave)
-                else -> MediaCompact(c, g, powerSave)
+        if (dot) {
+            Spacer(Modifier.size(g.compactHeight))
+        } else {
+            Box(Modifier.graphicsLayer { alpha = contentAlpha.value }) {
+                when (c) {
+                    is IslandContent.Media -> when {
+                        expanded.value -> MediaExpanded(c, g, width, expanded)
+                        intro -> MediaIntro(c, g, powerSave)
+                        else -> MediaCompact(c, g, powerSave)
+                    }
+                    is IslandContent.Alert -> AlertCard(c, g, width)
+                    is IslandContent.Charging -> ChargingCompact(c, g)
+                    is IslandContent.Claude -> ClaudeCall(c, g, width, claudeOpen, powerSave)
+                }
             }
-            is IslandContent.Alert -> AlertCard(c, g, width)
-            is IslandContent.Charging -> ChargingCompact(c, g)
-            is IslandContent.Claude -> ClaudeCall(c, g, width, claudeOpen, powerSave)
         }
     }
 }
+
+private fun androidx.compose.ui.geometry.Rect.toAndroidRect() =
+    android.graphics.Rect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())
 
 /** Left and right of the camera, with equal sides so the camera stays in the middle. */
 @Composable
@@ -298,25 +336,24 @@ private fun MediaCompact(c: IslandContent.Media, g: Geometry, powerSave: Boolean
     )
 }
 
-/** A small banner for the first seconds of a song: cover and equaliser by the camera, the name below. */
+/**
+ * The first seconds of a song: the same pill as [MediaCompact], same width and spacing, grown downward
+ * with the song's name scrolling between the cover and the equaliser.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaIntro(c: IslandContent.Media, g: Geometry, width: Dp, powerSave: Boolean) {
-    Column(Modifier.width(minOf(width, 240.dp)).padding(bottom = 8.dp)) {
-        Row(Modifier.fillMaxWidth().height(g.compactHeight).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Art(c.art, g.compactHeight - 8.dp, 6.dp)
-            Spacer(Modifier.weight(1f))
-            Equalizer(MaterialTheme.colorScheme.primary, animate = !powerSave)
-        }
+private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean) {
+    Column {
+        MediaCompact(c, g, powerSave)
         val name = if (c.artist.isEmpty()) c.title else c.title + "  ·  " + c.artist
         Text(
             name,
             Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp)
-                .then(if (powerSave) Modifier else Modifier.basicMarquee(initialDelayMillis = 500)),
+                .width(Side * 2 + g.cameraGap + 16.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = 7.dp)
+                .then(if (powerSave) Modifier else Modifier.basicMarquee(initialDelayMillis = 400)),
             color = Color.White,
-            fontSize = 13.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = if (powerSave) TextOverflow.Ellipsis else TextOverflow.Clip,

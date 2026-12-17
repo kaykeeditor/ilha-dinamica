@@ -24,6 +24,8 @@ data class IslandStyle(
     /** Room on each side of the camera in the small pill, in dp. */
     val side: Float = 40f,
     val bounce: Boolean = true,
+    /** The small music pill shows the cover of what's playing behind the art and equaliser. */
+    val coverBackground: Boolean = false,
     /** 1 is normal; higher is faster. */
     val speed: Float = 1f,
     /** ARGB colour for the equaliser and other highlights; null follows the wallpaper. */
@@ -57,6 +59,7 @@ data class IslandStyle(
             .putFloat("corner", corner)
             .putFloat("side", side)
             .putBoolean("bounce", bounce)
+            .putBoolean("cover", coverBackground)
             .putFloat("speed", speed)
             .putLong("accent", accent ?: NO_ACCENT)
             .apply()
@@ -81,6 +84,7 @@ data class IslandStyle(
                 corner = p.getFloat("corner", d.corner),
                 side = p.getFloat("side", d.side),
                 bounce = p.getBoolean("bounce", d.bounce),
+                coverBackground = p.getBoolean("cover", d.coverBackground),
                 speed = p.getFloat("speed", d.speed),
                 accent = p.getLong("accent", NO_ACCENT).takeIf { it != NO_ACCENT },
             )

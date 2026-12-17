@@ -198,6 +198,17 @@ fun CustomizeScreen(dark: Boolean, onBack: () -> Unit) {
                 }
             }
 
+            item { Label("Música") }
+            item {
+                Group(card) {
+                    SwitchRow(
+                        "Capa no fundo da pílula",
+                        "A imagem do que está tocando (música, vídeo) atrás da capa e do equalizador",
+                        style.coverBackground,
+                    ) { change(style.copy(coverBackground = it)) }
+                }
+            }
+
             item { Label("Forma") }
             item {
                 Group(card) {

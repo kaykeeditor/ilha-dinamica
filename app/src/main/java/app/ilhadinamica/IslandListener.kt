@@ -66,7 +66,10 @@ class IslandListener : NotificationListenerService() {
             IslandState.setMedia(null, null)
             return
         }
-        val art = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        // Music has album art; video and other players often send only a display icon.
+        val art = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         IslandState.setMedia(
             IslandContent.Media(
                 title = meta.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),

@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -448,12 +449,33 @@ private fun AroundCamera(g: Geometry, side: Dp, start: @Composable () -> Unit, e
 }
 
 @Composable
-private fun MediaCompact(c: IslandContent.Media, g: Geometry, powerSave: Boolean) {
-    AroundCamera(
-        g, side = Side,
-        start = { Art(c.art, g.compactHeight - 8.dp, 6.dp) },
-        end = { Equalizer(MaterialTheme.colorScheme.primary, animate = c.playing && !powerSave) },
+private fun MediaCompact(c: IslandContent.Media, g: Geometry, powerSave: Boolean, backdrop: Boolean = true) {
+    Box {
+        if (backdrop && LocalIslandStyle.current.coverBackground) CoverBackdrop(c.art, powerSave)
+        AroundCamera(
+            g, side = Side,
+            start = { Art(c.art, g.compactHeight - 8.dp, 6.dp) },
+            end = { Equalizer(MaterialTheme.colorScheme.primary, animate = c.playing && !powerSave) },
+        )
+    }
+}
+
+/**
+ * The cover of what's playing as a background: blurred and darkened so the art, the equaliser and the
+ * name stay readable. In Battery Saver it is only darkened, with no blur to compute.
+ */
+@Composable
+private fun BoxScope.CoverBackdrop(art: Bitmap?, powerSave: Boolean) {
+    val cover = remember(art) { art?.asImageBitmap() } ?: return
+    Image(
+        cover,
+        null,
+        Modifier
+            .matchParentSize()
+            .then(if (powerSave) Modifier else Modifier.blur(14.dp, BlurredEdgeTreatment.Rectangle)),
+        contentScale = ContentScale.Crop,
     )
+    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = if (powerSave) 0.55f else 0.4f)))
 }
 
 /**
@@ -463,8 +485,10 @@ private fun MediaCompact(c: IslandContent.Media, g: Geometry, powerSave: Boolean
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean) {
+  Box {
+    if (LocalIslandStyle.current.coverBackground) CoverBackdrop(c.art, powerSave)
     Column {
-        MediaCompact(c, g, powerSave)
+        MediaCompact(c, g, powerSave, backdrop = false)
         val name = if (c.artist.isEmpty()) c.title else c.title + "  ·  " + c.artist
         Text(
             name,
@@ -480,6 +504,7 @@ private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean) 
             textAlign = TextAlign.Center,
         )
     }
+  }
 }
 
 @Composable

@@ -567,7 +567,6 @@ private fun MediaExpanded(c: IslandContent.Media, g: Geometry, width: Dp, expand
   }
 }
 
-@Composable
 /** "Tamanho das notificações" in Personalizar: scales the alert and Claude cards. */
 private val K: Float
     @Composable get() = LocalIslandStyle.current.cardScale

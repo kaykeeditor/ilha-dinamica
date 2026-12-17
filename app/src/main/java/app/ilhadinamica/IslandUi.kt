@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import kotlin.math.abs
 import kotlin.math.cos
@@ -434,6 +435,17 @@ private fun Pill(
                 }
             },
     ) {
+        // The cover sits behind the whole island, not just the music content, so while the island shrinks
+        // from a notification into the music pill the picture follows its size on every frame.
+        var lastArt by remember { mutableStateOf<Bitmap?>(null) }
+        if (c is IslandContent.Media) SideEffect { lastArt = c.art }
+        val showCover = style.coverBackground && c is IslandContent.Media && !expanded.value && !dot
+        val coverAlpha by animateFloatAsState(if (showCover) 1f else 0f, tween(if (powerSave) 120 else 260), label = "cover")
+        if (coverAlpha > 0f) {
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = coverAlpha }) {
+                CoverBackdrop((c as? IslandContent.Media)?.art ?: lastArt, powerSave)
+            }
+        }
         if (dot) {
             Spacer(Modifier.size(g.compactHeight))
         } else {
@@ -552,7 +564,6 @@ private fun AroundCamera(g: Geometry, side: Dp, start: @Composable () -> Unit, e
 @Composable
 private fun MediaCompact(c: IslandContent.Media, g: Geometry, powerSave: Boolean, backdrop: Boolean = true) {
     Box {
-        if (backdrop && LocalIslandStyle.current.coverBackground) CoverBackdrop(c.art, powerSave)
         AroundCamera(
             g, side = Side,
             start = { Art(c.art, g.compactHeight - 8.dp, 6.dp) },
@@ -573,7 +584,7 @@ private fun BoxScope.CoverBackdrop(art: Bitmap?, powerSave: Boolean) {
         null,
         Modifier
             .matchParentSize()
-            .then(if (powerSave) Modifier else Modifier.blur(14.dp, BlurredEdgeTreatment.Rectangle)),
+            .then(if (powerSave) Modifier else Modifier.blur(24.dp, BlurredEdgeTreatment.Rectangle)),
         contentScale = ContentScale.Crop,
     )
     Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = if (powerSave) 0.55f else 0.4f)))
@@ -588,7 +599,6 @@ private fun BoxScope.CoverBackdrop(art: Bitmap?, powerSave: Boolean) {
 @Composable
 private fun MediaIntro(c: IslandContent.Media, g: Geometry, powerSave: Boolean, showName: Boolean) {
   Box {
-    if (LocalIslandStyle.current.coverBackground) CoverBackdrop(c.art, powerSave)
     Column {
         MediaCompact(c, g, powerSave, backdrop = false)
         val name = if (c.artist.isEmpty()) c.title else c.title + "  ·  " + c.artist
